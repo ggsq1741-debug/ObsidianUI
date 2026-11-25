@@ -167,6 +167,17 @@ local SaveManager = loadstring(game:HttpGet(repo .. "addons/SaveManager.lua"))()
 
 local Options = Library.Options
 local Toggles = Library.Toggles
+
+-- N：原文件调了 8 次但从未定义，补上；兼容 Obsidian 两种 Notify 签名
+local function N(a, b, c)
+    pcall(function()
+        if type(a) == "table" then
+            Library:Notify(a)
+        else
+            Library:Notify({ Title = tostring(a), Content = tostring(b), Duration = c or 3 })
+        end
+    end)
+end
 -- ==================== 紫色主题 ====================
 Library.Scheme.FontColor = Color3.fromRGB(190, 120, 255)
 Library.Scheme.SecondaryFontColor = Color3.fromRGB(160, 95, 220)
@@ -893,287 +904,497 @@ flupLeft:AddButton({
 -- ==========================================
 -- 范围模块（Obsidian 版 · 双样式 + 颜色预设 + 原始属性备份 + 白名单）
 -- ==========================================
-local RangeA = {Enabled=false, Size=8, Transparency=1,    Color=Color3.fromRGB(190,190,190), Material=Enum.Material.ForceField} -- 全体生效
-local RangeB = {Enabled=false, Size=8, Transparency=0.85, Color=Color3.fromRGB(190,190,190), Material=Enum.Material.Neon}       -- 仅白名单生效
+local _rangeOK, _rangeErr = pcall(function()
+    local RangeA = {
+        Enabled = false, Size = 8, Transparency = 1,
+        Color = Color3.fromRGB(190,190,190), Material = Enum.Material.ForceField,
+        Camp = "全部", DebugAlpha = nil,
+    } -- 全体生效
+    local RangeB = {
+        Enabled = false, Size = 8, Transparency = 0.85,
+        Color = Color3.fromRGB(190,190,190), Material = Enum.Material.Neon,
+        Camp = "全部", DebugAlpha = nil,
+    } -- 仅白名单生效
 
--- 颜色预设
-local RANGE_COLORS = {
-    ["透明"] = { Color = Color3.fromRGB(190,190,190), Transparency = 1,    Material = Enum.Material.ForceField },
-    ["红色"] = { Color = Color3.fromRGB(255, 60, 60), Transparency = 0.5, Material = Enum.Material.Neon },
-    ["绿色"] = { Color = Color3.fromRGB(60, 255, 60),  Transparency = 0.5, Material = Enum.Material.Neon },
-    ["蓝色"] = { Color = Color3.fromRGB(60, 120, 255), Transparency = 0.5, Material = Enum.Material.Neon },
-    ["黄色"] = { Color = Color3.fromRGB(255, 230, 60), Transparency = 0.5, Material = Enum.Material.Neon },
-    ["紫色"] = { Color = Color3.fromRGB(180, 60, 255), Transparency = 0.5, Material = Enum.Material.Neon },
-    ["白色"] = { Color = Color3.fromRGB(255, 255, 255), Transparency = 0.5, Material = Enum.Material.Neon },
-}
-local RANGE_COLOR_OPTIONS = { "透明", "红色", "绿色", "蓝色", "黄色", "紫色", "白色" }
+    -- ===== 阵营判定 =====
+    local CAMP_OPTIONS = { "全部", "仅警察", "仅辛迪加", "仅平民" }
+    local function campMatch(p, camp)
+        if camp == nil or camp == "全部" then return true end
+        local want = ({ ["仅警察"] = "police", ["仅辛迪加"] = "syndicate", ["仅平民"] = "civilian" })[camp]
+        if want == nil then return true end
+        if not p then return false end
+        local t
+        pcall(function() t = p:GetAttribute("currentTeam") end)
+        local got = "civilian"
+        if t == "police" or t == "cop" then
+            got = "police"
+        elseif t == "syndicate" or t == "gang" or t == "criminal" then
+            got = "syndicate"
+        elseif type(t) == "string" and t ~= "" then
+            local low = string.lower(t)
+            if string.find(low, "police", 1, true) or string.find(low, "cop", 1, true) then
+                got = "police"
+            elseif string.find(low, "syndicate", 1, true) or string.find(low, "gang", 1, true) or string.find(low, "criminal", 1, true) then
+                got = "syndicate"
+            end
+        end
+        return got == want
+    end
 
-local function applyRangeColorPreset(cfg, colorName)
-    local c = RANGE_COLORS[colorName]
-    if not c then return end
-    cfg.Color        = c.Color
-    cfg.Transparency = c.Transparency
-    cfg.Material     = c.Material
-end
+    local function effectiveTransparency(cfg)
+        if type(cfg.DebugAlpha) == "number" then
+            return math.clamp(cfg.DebugAlpha, 0, 1)
+        end
+        return cfg.Transparency
+    end
 
-local rangeConns = {}
-local RangeOrig  = {}
-_G.RangeWL = _G.RangeWL or {}
-
-local function isWL(p)
-    return p ~= nil and _G.RangeWL[p.Name] == true
-end
-
-local function saveOrig(hrp)
-    if RangeOrig[hrp] then return end
-    RangeOrig[hrp] = {
-        Size         = hrp.Size,
-        Transparency = hrp.Transparency,
-        Color        = hrp.Color,
-        Material     = hrp.Material,
-        CanCollide   = hrp.CanCollide,
+    -- 颜色预设
+    local RANGE_COLORS = {
+        ["透明"] = { Color = Color3.fromRGB(190,190,190), Transparency = 1,    Material = Enum.Material.ForceField },
+        ["红色"] = { Color = Color3.fromRGB(255, 60, 60), Transparency = 0.5, Material = Enum.Material.Neon },
+        ["绿色"] = { Color = Color3.fromRGB(60, 255, 60),  Transparency = 0.5, Material = Enum.Material.Neon },
+        ["蓝色"] = { Color = Color3.fromRGB(60, 120, 255), Transparency = 0.5, Material = Enum.Material.Neon },
+        ["黄色"] = { Color = Color3.fromRGB(255, 230, 60), Transparency = 0.5, Material = Enum.Material.Neon },
+        ["紫色"] = { Color = Color3.fromRGB(180, 60, 255), Transparency = 0.5, Material = Enum.Material.Neon },
+        ["白色"] = { Color = Color3.fromRGB(255, 255, 255), Transparency = 0.5, Material = Enum.Material.Neon },
     }
-end
+    local RANGE_COLOR_OPTIONS = { "透明", "红色", "绿色", "蓝色", "黄色", "紫色", "白色" }
 
-local function applyRangePart(hrp, s, cfg)
-    saveOrig(hrp)
-    hrp.Size         = Vector3.new(s, s, s)
-    hrp.Transparency = cfg.Transparency
-    hrp.Color        = cfg.Color or Color3.fromRGB(190, 190, 190)
-    hrp.Material     = cfg.Material
-    hrp.CanCollide   = false
-end
+    local function applyRangeColorPreset(cfg, colorName)
+        local c = RANGE_COLORS[colorName]
+        if not c then return end
+        cfg.Color        = c.Color
+        cfg.Transparency = c.Transparency
+        cfg.Material     = c.Material
+    end
 
-local function resetRangePart(hrp)
-    local o = RangeOrig[hrp]
-    if not o then return end
-    hrp.Size         = o.Size
-    hrp.Transparency = o.Transparency
-    hrp.Color        = o.Color
-    hrp.Material     = o.Material
-    hrp.CanCollide   = o.CanCollide
-    RangeOrig[hrp]   = nil
-end
+    local rangeConns = {}
+    local RangeOrig  = {}
+    _G.RangeWL = _G.RangeWL or {}
 
-local function applyRangeToPlayer(p, cfg)
-    if not p or p == LocalPlayer or not p.Character then return end
-    local h = p.Character:FindFirstChild("HumanoidRootPart")
-    if h then pcall(applyRangePart, h, math.clamp(cfg.Size, 1, 100), cfg) end
-end
+    local function isWL(p)
+        return p ~= nil and _G.RangeWL[p.Name] == true
+    end
 
-local function resetRangeToPlayer(p)
-    if not p or p == LocalPlayer or not p.Character then return end
-    local h = p.Character:FindFirstChild("HumanoidRootPart")
-    if h then pcall(resetRangePart, h) end
-end
+    local function saveOrig(hrp)
+        if RangeOrig[hrp] then return end
+        RangeOrig[hrp] = {
+            Size         = hrp.Size,
+            Transparency = hrp.Transparency,
+            Color        = hrp.Color,
+            Material     = hrp.Material,
+            CanCollide   = hrp.CanCollide,
+        }
+    end
 
-local function applyRangeAll(cfg)
-    for _, p in ipairs(Players:GetPlayers()) do
-        if p ~= LocalPlayer then
-            if cfg == RangeB then
-                if isWL(p) then applyRangeToPlayer(p, cfg) end
-            else
-                applyRangeToPlayer(p, cfg)
+    -- 写入状态缓存：属性一致就不重写
+    local AppliedState = {}
+
+    local function applyRangePart(hrp, s, cfg)
+        saveOrig(hrp)
+        local t = effectiveTransparency(cfg)
+        local c = cfg.Color or Color3.fromRGB(190, 190, 190)
+        local m = cfg.Material
+        local st = AppliedState[hrp]
+        if st and st.s == s and st.t == t and st.c == c and st.m == m then
+            return
+        end
+        AppliedState[hrp] = { s = s, t = t, c = c, m = m }
+        hrp.Size         = Vector3.new(s, s, s)
+        hrp.Transparency = t
+        hrp.Color        = c
+        hrp.Material     = m
+        hrp.CanCollide   = false
+    end
+
+    local function resetRangePart(hrp)
+        AppliedState[hrp] = nil
+        local o = RangeOrig[hrp]
+        if not o then return end
+        hrp.Size         = o.Size
+        hrp.Transparency = o.Transparency
+        hrp.Color        = o.Color
+        hrp.Material     = o.Material
+        hrp.CanCollide   = o.CanCollide
+        RangeOrig[hrp]   = nil
+    end
+
+    local function applyRangeToPlayer(p, cfg)
+        if not p or p == LocalPlayer or not p.Character then return end
+        local h = p.Character:FindFirstChild("HumanoidRootPart")
+        if h then pcall(applyRangePart, h, math.clamp(cfg.Size, 1, 100), cfg) end
+    end
+
+    local function resetRangeToPlayer(p)
+        if not p or p == LocalPlayer or not p.Character then return end
+        local h = p.Character:FindFirstChild("HumanoidRootPart")
+        if h then pcall(resetRangePart, h) end
+    end
+
+    local function applyRangeAll(cfg)
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p ~= LocalPlayer then
+                local pass = campMatch(p, cfg.Camp)
+                if cfg == RangeB then
+                    pass = pass and isWL(p)
+                end
+                if pass then
+                    applyRangeToPlayer(p, cfg)
+                else
+                    resetRangeToPlayer(p)
+                end
             end
         end
     end
-end
 
-local function resetRangeAll()
-    for _, p in ipairs(Players:GetPlayers()) do
-        if p ~= LocalPlayer then resetRangeToPlayer(p) end
+    local function resetRangeAll()
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p ~= LocalPlayer then resetRangeToPlayer(p) end
+        end
     end
-end
 
-local function bindRangePlayer(p)
-    if p == LocalPlayer then return end
-    if rangeConns[p] then rangeConns[p]:Disconnect() end
-    rangeConns[p] = p.CharacterAdded:Connect(function()
-        task.wait(1)
-        local h = p.Character and p.Character:FindFirstChild("HumanoidRootPart")
-        if not h then return end
-        if RangeA.Enabled then
-            pcall(applyRangePart, h, math.clamp(RangeA.Size, 1, 100), RangeA)
-        elseif RangeB.Enabled and isWL(p) then
-            pcall(applyRangePart, h, math.clamp(RangeB.Size, 1, 100), RangeB)
+    -- 对单个玩家应用当前生效的范围（含阵营判定 + 不符则还原）
+        local function applyForPlayer(p)
+            if not p or p == LocalPlayer then return end
+            local ch = p.Character
+            local h = ch and ch:FindFirstChild("HumanoidRootPart")
+            if not h then return end
+            if RangeA.Enabled and campMatch(p, RangeA.Camp) then
+                pcall(applyRangePart, h, math.clamp(RangeA.Size, 1, 100), RangeA)
+            elseif RangeB.Enabled and isWL(p) and campMatch(p, RangeB.Camp) then
+                pcall(applyRangePart, h, math.clamp(RangeB.Size, 1, 100), RangeB)
+            else
+                pcall(resetRangePart, h)
+            end
+        end
+
+        local teamConns = {}
+        local function bindTeamWatch(p)
+            if p == LocalPlayer then return end
+            if teamConns[p] then
+                pcall(function() teamConns[p]:Disconnect() end)
+                teamConns[p] = nil
+            end
+            pcall(function()
+                teamConns[p] = p:GetAttributeChangedSignal("currentTeam"):Connect(function()
+                    task.wait(0.15)
+                    applyForPlayer(p)
+                end)
+            end)
+        end
+
+        local function bindRangePlayer(p)
+            if p == LocalPlayer then return end
+            if rangeConns[p] then pcall(function() rangeConns[p]:Disconnect() end) end
+            -- 重生：三拍重试
+            rangeConns[p] = p.CharacterAdded:Connect(function()
+                task.wait(1.0)
+                applyForPlayer(p)
+                task.wait(0.8)
+                applyForPlayer(p)
+                task.wait(1.2)
+                applyForPlayer(p)
+            end)
+            bindTeamWatch(p)
+            -- 关键：新玩家加入时 Character 已存在，CharacterAdded 不会再触发
+            task.spawn(function()
+                task.wait(0.4)
+                applyForPlayer(p)
+                task.wait(1.0)
+                applyForPlayer(p)
+                task.wait(1.5)
+                applyForPlayer(p)
+                task.wait(2.5)
+                applyForPlayer(p)
+            end)
+        end
+
+        local rangeSweep = nil
+        local function startRangeSweep()
+        if rangeSweep then return end
+        rangeSweep = task.spawn(function()
+            while true do
+                task.wait(2)
+                if RangeA.Enabled or RangeB.Enabled then
+                    for _, p in ipairs(Players:GetPlayers()) do
+                        if p ~= LocalPlayer then applyForPlayer(p) end
+                    end
+                end
+            end
+        end)
+    end
+
+    for _, p in ipairs(Players:GetPlayers()) do bindRangePlayer(p) end
+    Players.PlayerAdded:Connect(function(p)
+        bindRangePlayer(p)
+        startRangeSweep()
+    end)
+    Players.PlayerRemoving:Connect(function(p)
+        if teamConns[p] then pcall(function() teamConns[p]:Disconnect() end); teamConns[p] = nil end
+        if rangeConns[p] then pcall(function() rangeConns[p]:Disconnect() end); rangeConns[p] = nil end
+        if p.Character then
+            local h = p.Character:FindFirstChild("HumanoidRootPart")
+            if h then RangeOrig[h] = nil; AppliedState[h] = nil end
         end
     end)
-end
 
-for _, p in ipairs(Players:GetPlayers()) do bindRangePlayer(p) end
-Players.PlayerAdded:Connect(bindRangePlayer)
-Players.PlayerRemoving:Connect(function(p)
-    if p.Character then
-        RangeOrig[p.Character:FindFirstChild("HumanoidRootPart")] = nil
-    end
-end)
+    startRangeSweep()
 
-local function setRangeA(on)
-    if on == RangeA.Enabled then return end
-    RangeA.Enabled = on
-    if on then
-        RangeB.Enabled = false
-        applyRangeAll(RangeA)
-    else
-        resetRangeAll()
-    end
-end
-
-local function setRangeB(on)
-    if on == RangeB.Enabled then return end
-    RangeB.Enabled = on
-    if on then
-        RangeA.Enabled = false
-        local cnt = 0
-        for _ in pairs(_G.RangeWL) do cnt = cnt + 1 end
-        if cnt == 0 then
-            Library:Notify("白名单为空，请先勾选玩家", 4)
-        end
-        applyRangeAll(RangeB)
-    else
-        resetRangeAll()
-    end
-end
-
--- ==========================================
--- 防录屏 Tab：范围（全体生效）
--- ==========================================
-local flupRangeA = Tabs.flup:AddRightGroupbox("范围 (全体)")
-
-flupRangeA:AddToggle("RangeA_Enable", {
-    Text = "开启范围",
-    Default = false,
-    Tooltip = "全体玩家碰撞箱放大，作用于所有人",
-    Callback = function(state)
-        setRangeA(state)
-        if state then
-            local isClear = (RangeA.Transparency == 1)
-            Library:Notify("范围已开启（" .. (isClear and "透明" or "上色") .. "·全体）", 3)
+    local function setRangeA(on)
+        if on == RangeA.Enabled then return end
+        RangeA.Enabled = on
+        if on then
+            RangeB.Enabled = false
+            applyRangeAll(RangeA)
         else
-            Library:Notify("范围已关闭", 3)
+            resetRangeAll()
         end
-    end,
-})
+    end
 
-flupRangeA:AddSlider("RangeA_Size", {
-    Text = "范围大小",
-    Default = 8, Min = 1, Max = 100, Rounding = 0,
-    Callback = function(v)
-        RangeA.Size = v
-        if RangeA.Enabled then applyRangeAll(RangeA) end
-    end,
-})
-
-flupRangeA:AddDropdown("RangeA_Color", {
-    Text = "范围颜色",
-    Values = RANGE_COLOR_OPTIONS,
-    Default = "透明",
-    Multi = false,
-    Callback = function(v)
-        applyRangeColorPreset(RangeA, v)
-        if RangeA.Enabled then applyRangeAll(RangeA) end
-        if v == "透明" then
-            Library:Notify("范围颜色 → 透明", 3)
+    local function setRangeB(on)
+        if on == RangeB.Enabled then return end
+        RangeB.Enabled = on
+        if on then
+            RangeA.Enabled = false
+            local cnt = 0
+            for _ in pairs(_G.RangeWL) do cnt = cnt + 1 end
+            if cnt == 0 then
+                Library:Notify("白名单为空，请先勾选玩家", 4)
+            end
+            applyRangeAll(RangeB)
         else
-            Library:Notify("范围颜色 → " .. v .. "", 3)
+            resetRangeAll()
         end
-    end,
-})
+    end
 
--- ==========================================
--- 防录屏 Tab：范围白名单（仅勾选生效）
--- ==========================================
-local flupRangeB = Tabs.flup:AddRightGroupbox("范围白名单 (仅勾选生效)")
+    -- ==========================================
+    -- 防录屏 Tab：范围（全体生效）
+    -- ==========================================
+    local flupRangeA = Tabs.flup:AddRightGroupbox("范围 (全体)")
 
-flupRangeB:AddToggle("RangeB_Enable", {
-    Text = "开启范围",
-    Default = false,
-    Tooltip = "仅对白名单勾选的玩家生效",
-    Callback = function(state)
-        setRangeB(state)
-    end,
-})
-
-flupRangeB:AddSlider("RangeB_Size", {
-    Text = "范围大小",
-    Default = 8, Min = 1, Max = 100, Rounding = 0,
-    Callback = function(v)
-        RangeB.Size = v
-        if RangeB.Enabled then applyRangeAll(RangeB) end
-    end,
-})
-
-flupRangeB:AddDropdown("RangeB_Color", {
-    Text = "范围颜色",
-    Values = RANGE_COLOR_OPTIONS,
-    Default = "透明",
-    Multi = false,
-    Callback = function(v)
-        applyRangeColorPreset(RangeB, v)
-        if RangeB.Enabled then applyRangeAll(RangeB) end
-        Library:Notify("白名单范围颜色 → " .. v, 3)
-    end,
-})
-
-flupRangeB:AddDivider()
-
-local RangeWL_Toggles = {}
-
-local function RangeWL_AddFor(plr)
-    local name = plr.Name
-    if RangeWL_Toggles[name] then return end
-
-    local isAlreadyWL = (_G.RangeWL and _G.RangeWL[name] == true)
-    local dn = plr.DisplayName
-    local display = (dn ~= "" and dn ~= name)
-        and (dn .. " (@" .. name .. ")")
-        or name
-
-    local t = flupRangeB:AddToggle("RangeWL_" .. name, {
-        Text = display,
-        Default = isAlreadyWL,
-        Tooltip = "勾选后范围对该玩家生效",
-        Callback = function(v)
-            _G.RangeWL = _G.RangeWL or {}
-            if v then
-                _G.RangeWL[name] = true
-                if RangeB.Enabled then applyRangeToPlayer(plr, RangeB) end
+    flupRangeA:AddToggle("RangeA_Enable", {
+        Text = "开启范围",
+        Default = false,
+        Tooltip = "全体玩家碰撞箱放大，作用于所有人",
+        Callback = function(state)
+            setRangeA(state)
+            if state then
+                local isClear = (RangeA.Transparency == 1)
+                Library:Notify("范围已开启（" .. (isClear and "透明" or "上色") .. "·全体）", 3)
             else
-                _G.RangeWL[name] = nil
-                resetRangeToPlayer(plr)
+                Library:Notify("范围已关闭", 3)
             end
         end,
     })
-    RangeWL_Toggles[name] = t
-end
 
-local function RangeWL_RemoveFor(name)
-    local t = RangeWL_Toggles[name]
-    if t then pcall(function() t:Destroy() end); RangeWL_Toggles[name] = nil end
-    if _G.RangeWL then _G.RangeWL[name] = nil end
-end
+    flupRangeA:AddSlider("RangeA_Size", {
+        Text = "范围大小",
+        Default = 8, Min = 1, Max = 100, Rounding = 0,
+        Callback = function(v)
+            RangeA.Size = v
+            if RangeA.Enabled then applyRangeAll(RangeA) end
+        end,
+    })
 
-for _, p in ipairs(Players:GetPlayers()) do
-    if p ~= LocalPlayer then RangeWL_AddFor(p) end
-end
+    flupRangeA:AddDropdown("RangeA_Color", {
+        Text = "范围颜色",
+        Values = RANGE_COLOR_OPTIONS,
+        Default = "透明",
+        Multi = false,
+        Callback = function(v)
+            applyRangeColorPreset(RangeA, v)
+            if RangeA.Enabled then applyRangeAll(RangeA) end
+            if v == "透明" then
+                Library:Notify("范围颜色 → 透明", 3)
+            else
+                Library:Notify("范围颜色 → " .. v .. "", 3)
+            end
+        end,
+    })
 
-Players.PlayerAdded:Connect(function(p)
-    if p ~= LocalPlayer then task.wait(0.3); RangeWL_AddFor(p) end
+    flupRangeA:AddDropdown("RangeA_Camp", {
+        Text = "生效阵营",
+        Values = CAMP_OPTIONS,
+        Default = "全部",
+        Multi = false,
+        Callback = function(v)
+            RangeA.Camp = v
+            if RangeA.Enabled then applyRangeAll(RangeA) end
+            N("范围阵营", "防录屏范围 → " .. v, 3)
+        end,
+    })
+
+    flupRangeA:AddToggle("RangeA_DbgTgl", {
+        Text = "调试透明度",
+        Default = false,
+        Tooltip = "开后忽略颜色预设的透明度",
+        Callback = function(on)
+            RangeA.DebugAlpha = on and 0.5 or nil
+            if RangeA.Enabled then applyRangeAll(RangeA) end
+            if on then
+                N("调试透明度", "已开启，当前 50%", 3)
+            else
+                N("调试透明度", "已关闭，回到颜色预设", 3)
+            end
+        end,
+    })
+
+    flupRangeA:AddSlider("RangeA_DbgVal", {
+        Text = "透明度数值",
+        Default = 50, Min = 0, Max = 100, Rounding = 0,
+        Callback = function(v)
+            if RangeA.DebugAlpha ~= nil then
+                RangeA.DebugAlpha = v / 100
+                if RangeA.Enabled then applyRangeAll(RangeA) end
+            end
+        end,
+    })
+
+    -- ==========================================
+    -- 防录屏 Tab：范围白名单（仅勾选生效）
+    -- ==========================================
+    local flupRangeB = Tabs.flup:AddRightGroupbox("范围白名单 (仅勾选生效)")
+
+    flupRangeB:AddToggle("RangeB_Enable", {
+        Text = "开启范围",
+        Default = false,
+        Tooltip = "仅对白名单勾选的玩家生效",
+        Callback = function(state)
+            setRangeB(state)
+        end,
+    })
+
+    flupRangeB:AddSlider("RangeB_Size", {
+        Text = "范围大小",
+        Default = 8, Min = 1, Max = 100, Rounding = 0,
+        Callback = function(v)
+            RangeB.Size = v
+            if RangeB.Enabled then applyRangeAll(RangeB) end
+        end,
+    })
+
+    flupRangeB:AddDropdown("RangeB_Color", {
+        Text = "范围颜色",
+        Values = RANGE_COLOR_OPTIONS,
+        Default = "透明",
+        Multi = false,
+        Callback = function(v)
+            applyRangeColorPreset(RangeB, v)
+            if RangeB.Enabled then applyRangeAll(RangeB) end
+            Library:Notify("白名单范围颜色 → " .. v, 3)
+        end,
+    })
+
+    flupRangeB:AddDropdown("RangeB_Camp", {
+        Text = "生效阵营",
+        Values = CAMP_OPTIONS,
+        Default = "全部",
+        Multi = false,
+        Callback = function(v)
+            RangeB.Camp = v
+            if RangeB.Enabled then applyRangeAll(RangeB) end
+            N("范围阵营", "白名单范围 → " .. v, 3)
+        end,
+    })
+
+    flupRangeB:AddToggle("RangeB_DbgTgl", {
+        Text = "调试透明度",
+        Default = false,
+        Tooltip = "开后忽略颜色预设的透明度",
+        Callback = function(on)
+            RangeB.DebugAlpha = on and 0.5 or nil
+            if RangeB.Enabled then applyRangeAll(RangeB) end
+            if on then
+                N("调试透明度", "已开启，当前 50%", 3)
+            else
+                N("调试透明度", "已关闭，回到颜色预设", 3)
+            end
+        end,
+    })
+
+    flupRangeB:AddSlider("RangeB_DbgVal", {
+        Text = "透明度数值",
+        Default = 50, Min = 0, Max = 100, Rounding = 0,
+        Callback = function(v)
+            if RangeB.DebugAlpha ~= nil then
+                RangeB.DebugAlpha = v / 100
+                if RangeB.Enabled then applyRangeAll(RangeB) end
+            end
+        end,
+    })
+
+    flupRangeB:AddDivider()
+
+    local RangeWL_Toggles = {}
+
+    local function RangeWL_AddFor(plr)
+        local name = plr.Name
+        if RangeWL_Toggles[name] then return end
+
+        local isAlreadyWL = (_G.RangeWL and _G.RangeWL[name] == true)
+        local dn = plr.DisplayName
+        local display = (dn ~= "" and dn ~= name)
+            and (dn .. " (@" .. name .. ")")
+            or name
+
+        local t = flupRangeB:AddToggle("RangeWL_" .. name, {
+            Text = display,
+            Default = isAlreadyWL,
+            Tooltip = "勾选后范围对该玩家生效",
+            Callback = function(v)
+                _G.RangeWL = _G.RangeWL or {}
+                if v then
+                    _G.RangeWL[name] = true
+                    if RangeB.Enabled then applyRangeToPlayer(plr, RangeB) end
+                else
+                    _G.RangeWL[name] = nil
+                    resetRangeToPlayer(plr)
+                end
+            end,
+        })
+        RangeWL_Toggles[name] = t
+    end
+
+    local function RangeWL_RemoveFor(name)
+        local t = RangeWL_Toggles[name]
+        if t then pcall(function() t:Destroy() end); RangeWL_Toggles[name] = nil end
+        if _G.RangeWL then _G.RangeWL[name] = nil end
+    end
+
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p ~= LocalPlayer then RangeWL_AddFor(p) end
+    end
+
+    Players.PlayerAdded:Connect(function(p)
+        if p ~= LocalPlayer then task.wait(0.3); RangeWL_AddFor(p) end
+    end)
+
+    Players.PlayerRemoving:Connect(function(p)
+        if p ~= LocalPlayer then RangeWL_RemoveFor(p.Name) end
+    end)
+
+    flupRangeB:AddButton({
+        Text = "刷新白名单列表",
+        Func = function()
+            for _, p in ipairs(Players:GetPlayers()) do
+                if p ~= LocalPlayer then RangeWL_AddFor(p) end
+            end
+            Library:Notify("范围白名单已刷新", 2)
+        end,
+    })
 end)
-
-Players.PlayerRemoving:Connect(function(p)
-    if p ~= LocalPlayer then RangeWL_RemoveFor(p.Name) end
-end)
-
-flupRangeB:AddButton({
-    Text = "刷新白名单列表",
-    Func = function()
-        for _, p in ipairs(Players:GetPlayers()) do
-            if p ~= LocalPlayer then RangeWL_AddFor(p) end
-        end
-        Library:Notify("范围白名单已刷新", 2)
-    end,
-})
+if not _rangeOK then
+    pcall(function()
+        warn("[范围模块] " .. tostring(_rangeErr))
+        task.spawn(function()
+            Library:Notify({
+                Title = "范围模块加载失败",
+                Content = tostring(_rangeErr),
+                Duration = 10,
+            })
+        end)
+    end)
+end
 -- ==================== 枪械增强 (完全原版移植) ====================
 do
     --// ================= 模块 =================
@@ -1202,8 +1423,12 @@ do
         AutoValue    = "自动推导",
         RateMult     = 1,
         RateOverride = 0,
-        UnlockFire   = false,
-        NoRecoil     = false,
+        UnlockFire    = false,
+        NoRecoil      = false,
+        Rapid         = false,
+        RapidPerFrame = 10,
+        SkipChamber   = true,
+        RapidStat     = 0,
     }
 
     --// ================= 射速字段 =================
@@ -1362,6 +1587,82 @@ do
         end
     end
 
+    --// ================= 瞬发（按住开火键才连打） =================
+    -- tool.shooting 就是玩家开火键的按下状态（MS-Input#7 / _inputPrimary 写它）
+    -- 只有它为 true 才连打，松手立刻停。不写这个值。
+    local rapidOrigin = setmetatable({}, { __mode = "k" })
+
+    local function rapidPrep(tool)
+        if type(tool) ~= "table" then return end
+        if not rapidOrigin[tool] then
+            rapidOrigin[tool] = { overrideChamber = tool.overrideChamber }
+        end
+        if W.SkipChamber then
+            pcall(function() tool.overrideChamber = true end)
+            pcall(function()
+                if type(tool.toolState) == "table" then
+                    tool.toolState.chambered = true
+                end
+            end)
+        end
+    end
+
+    local function rapidRestore(tool)
+        if type(tool) ~= "table" then return end
+        local o2 = rapidOrigin[tool]
+        if not o2 then return end
+        pcall(function() tool.overrideChamber = o2.overrideChamber end)
+        rapidOrigin[tool] = nil
+    end
+
+    local function rapidBurst(tool, shooter, count)
+        if type(shooter) ~= "table" then return 0 end
+        if type(tool) ~= "table" then return 0 end
+        -- 闸门：玩家必须自己按着开火键
+        if tool.shooting ~= true then return 0 end
+
+        local fn = shooter._shoot
+        if type(fn) ~= "function" then return -1 end
+
+        local maxChamber = tonumber(count) or 1
+        if maxChamber < 1 then maxChamber = 1 end
+        if maxChamber > 60 then maxChamber = 60 end
+
+        if type(tool.toolState) == "table" and W.SkipChamber then
+            tool.toolState.chambered = true
+        end
+
+        local fired = 0
+        local mag = tool.ammoData and tool.ammoData.magSize
+
+        for i = 1, maxChamber do
+            -- 每轮重读，松手立刻停
+            if tool.shooting ~= true then break end
+            local a = shooter.ammo
+            if type(a) == "number" and a <= 0 and not W.InfAmmo then break end
+
+            shooter.lastShot = 0
+            if type(shooter.lastFire) == "number" then shooter.lastFire = 0 end
+            if type(tool.toolState) == "table" and W.SkipChamber then
+                tool.toolState.chambered = true
+            end
+
+            local ok = pcall(fn, shooter)
+            if not ok then break end
+            fired = fired + 1
+
+            if W.InfAmmo and type(mag) == "number" and mag > 0 then
+                shooter.ammo = mag
+                if type(tool.toolState) == "table" then
+                    pcall(function() tool.toolState.ammo = mag end)
+                end
+            end
+        end
+
+        -- 不写 tool.shooting，完全交给玩家按键
+        return fired
+    end
+
     --// ================= 每帧维护 =================
     local wasAuto = false
 
@@ -1390,6 +1691,15 @@ do
 
         if rateOn then applyRate(shooter) end
         if W.UnlockFire then unlockShooter(shooter) end
+
+        -- 瞬发：仅在按住开火键时一帧内连打；松手不动作
+        if W.Rapid then
+            rapidPrep(tool)
+            local firedN = rapidBurst(tool, shooter, W.RapidPerFrame)
+            W.RapidStat = (type(firedN) == "number") and firedN or 0
+        else
+            rapidRestore(tool)
+        end
 
         if W.NoRecoil then
             pcall(function()
@@ -1482,6 +1792,32 @@ do
         Callback = function(v)
             W.UnlockFire = v
             N("解锁冷却", v and "已开启" or "已关闭", 3)
+        end,
+    })
+
+    RateBox:AddToggle("W_Rapid", {
+        Text = "瞬发·按住清空",
+        Default = false,
+        Tooltip = "按住开火键一帧内把弹匣打空，松手立刻停",
+        Callback = function(v)
+            W.Rapid = v
+            if not v then
+                local t = getTool()
+                if t then rapidRestore(t) end
+                N("瞬发", "已关闭，射速还原", 3)
+            else
+                N("瞬发", "已开启 · 按住开火键清空（每帧 " .. tostring(W.RapidPerFrame) .. " 发）", 4)
+            end
+        end,
+    })
+
+    RateBox:AddSlider("W_RapidPerFrame", {
+        Text = "每帧弹数",
+        Min = 1, Max = 10, Default = 10, Rounding = 0,
+        Tooltip = "引擎每帧最多放 10 个弹丸命中判定，超过丢弃",
+        Callback = function(v)
+            W.RapidPerFrame = math.clamp(math.floor(v), 1, 10)
+            N("瞬发", "每帧 " .. W.RapidPerFrame .. " 发", 2)
         end,
     })
 
