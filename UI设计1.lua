@@ -210,6 +210,7 @@ local Tabs = {
     wj   = Window:AddTab("玩家", "users"),
     flup   = Window:AddTab("防录屏设置选项", "rbxassetid://7733655834"),
     qiang   = Window:AddTab("枪无全部属性修改", "rbxassetid://140713420056179"),
+    hunhuan   = Window:AddTab("太极魂环", "badge"),
     zx   = Window:AddTab("准心设置", "rbxassetid://7733666258"),
     yy   = Window:AddTab("音乐 Music", "rbxassetid://7734020554"),
     sf   = Window:AddTab("甩飞", "rbxassetid://7733799371"),
@@ -6729,3 +6730,321 @@ task.spawn(function()
     local ok, gethui = pcall(function() return gethui() end)
     if ok and gethui then HookGui(gethui()) end
 end)
+
+-- ========== 太极魂环（补） ==========
+
+-- ==========================================
+-- 太极魂环 (hunhuanTab)
+-- ==========================================
+do
+    local SR_LP = LocalPlayer or (Players and Players.LocalPlayer) or game:GetService("Players").LocalPlayer
+    local SR = {
+        on = false,
+        size = 5,
+        taiji = 0.62,
+        halo = 0.98,
+        inner = 0.80,
+        spin = 36,
+        invert = false,
+    }
+    local plate, sGui, sRoot, sLastChar
+    local sSpinA, sSpinB = 0, 0
+
+    local function srNew(class, props, parent)
+        local o = Instance.new(class)
+        if props then
+            for k, v in pairs(props) do o[k] = v end
+        end
+        if parent then o.Parent = parent end
+        return o
+    end
+
+    local function srFit(frame, s)
+        frame.Size = UDim2.fromScale(s, s)
+        frame.Position = UDim2.fromScale((1 - s) / 2, (1 - s) / 2)
+    end
+
+    local function srCircle(parent, s, cx, cy, color)
+        local f = srNew("Frame", {
+            Size = UDim2.fromScale(s, s),
+            Position = UDim2.fromScale(cx, cy),
+            BackgroundColor3 = color,
+            BorderSizePixel = 0,
+        }, parent)
+        local c = Instance.new("UICorner")
+        c.CornerRadius = UDim.new(1, 0)
+        c.Parent = f
+        return f
+    end
+
+    local LIGHT = Color3.fromRGB(245, 245, 250)
+    local DARK = Color3.fromRGB(12, 12, 16)
+
+    local function drawTaiji(body, WHITE, BLACK)
+        local N = 100
+        for j = 0, N - 1 do
+            local y = (j + 0.5) / N
+            local dy = y - 0.5
+            local w2 = 0.25 - dy * dy
+            if w2 > 0 then
+                local w = math.sqrt(w2)
+                local x0, x1 = 0.5 - w + 0.002, 0.5 + w - 0.002
+                local s
+                if y < 0.5 then
+                    local t = 0.0625 - (y - 0.25) ^ 2
+                    s = 0.5 + (t > 0 and math.sqrt(t) or 0)
+                else
+                    local t = 0.0625 - (y - 0.75) ^ 2
+                    s = 0.5 - (t > 0 and math.sqrt(t) or 0)
+                end
+                local edge = math.clamp(s, x0, x1)
+                if edge - x0 > 0.004 then
+                    srNew("Frame", {
+                        Size = UDim2.fromScale(edge - x0, 1 / N),
+                        Position = UDim2.fromScale(x0, j / N),
+                        BackgroundColor3 = BLACK,
+                        BorderSizePixel = 0,
+                    }, body)
+                end
+                if x1 - edge > 0.004 then
+                    srNew("Frame", {
+                        Size = UDim2.fromScale(x1 - edge, 1 / N),
+                        Position = UDim2.fromScale(edge, j / N),
+                        BackgroundColor3 = WHITE,
+                        BorderSizePixel = 0,
+                    }, body)
+                end
+            end
+        end
+        -- 鱼眼
+        srCircle(body, 0.11, 0.445, 0.195, WHITE)
+        srCircle(body, 0.11, 0.445, 0.695, BLACK)
+    end
+
+    local function buildGui(part)
+        local sg = srNew("SurfaceGui", {
+            Face = Enum.NormalId.Top,
+            SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud,
+            PixelsPerStud = 110,
+            LightInfluence = 0,
+        }, part)
+
+        local root = srNew("Frame", {
+            Size = UDim2.fromScale(1, 1),
+            BackgroundTransparency = 1,
+            BorderSizePixel = 0,
+        }, sg)
+
+        local halo = srNew("Frame", {
+            Size = UDim2.fromScale(SR.halo, SR.halo),
+            Position = UDim2.fromScale((1 - SR.halo) / 2, (1 - SR.halo) / 2),
+            BackgroundTransparency = 1,
+            BorderSizePixel = 0,
+        }, root)
+        Instance.new("UICorner", halo).CornerRadius = UDim.new(1, 0)
+        local hs = srNew("UIStroke", { Thickness = 6, Color = Color3.fromRGB(255, 255, 255), Transparency = 0.15 }, halo)
+        srNew("UIGradient", {
+            Rotation = 0,
+            Color = ColorSequence.new({
+                ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
+                ColorSequenceKeypoint.new(0.5, Color3.fromRGB(200, 210, 235)),
+                ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 255, 255)),
+            }),
+        }, hs)
+
+        local inner = srNew("Frame", {
+            Size = UDim2.fromScale(SR.inner, SR.inner),
+            Position = UDim2.fromScale((1 - SR.inner) / 2, (1 - SR.inner) / 2),
+            BackgroundTransparency = 1,
+            BorderSizePixel = 0,
+        }, root)
+        Instance.new("UICorner", inner).CornerRadius = UDim.new(1, 0)
+        srNew("UIStroke", { Thickness = 2, Color = Color3.fromRGB(230, 235, 250), Transparency = 0.35 }, inner)
+
+        local dots = {}
+        for i = 1, 8 do
+            local d = srCircle(root, 0.032, 0.484, 0.484, Color3.fromRGB(255, 255, 255))
+            dots[i] = d
+        end
+
+        local taiji = srNew("Frame", {
+            Size = UDim2.fromScale(SR.taiji, SR.taiji),
+            Position = UDim2.fromScale((1 - SR.taiji) / 2, (1 - SR.taiji) / 2),
+            BackgroundTransparency = 1,
+            BorderSizePixel = 0,
+        }, root)
+
+        local WHITE, BLACK
+        if SR.invert then
+            WHITE, BLACK = DARK, LIGHT
+        else
+            WHITE, BLACK = LIGHT, DARK
+        end
+        drawTaiji(taiji, WHITE, BLACK)
+
+        local rim = srNew("Frame", {
+            Size = UDim2.fromScale(1, 1),
+            BackgroundTransparency = 1,
+            BorderSizePixel = 0,
+        }, taiji)
+        Instance.new("UICorner", rim).CornerRadius = UDim.new(1, 0)
+        srNew("UIStroke", { Thickness = 3, Color = Color3.fromRGB(255, 255, 255), Transparency = 0.2 }, rim)
+
+        return { gui = sg, root = root, halo = halo, inner = inner, dots = dots, taiji = taiji }
+    end
+
+    local function destroyRing()
+        if plate then pcall(function() plate:Destroy() end) end
+        plate, sGui, sRoot = nil, nil, nil
+    end
+
+    local function buildRing()
+        destroyRing()
+        local char = SR_LP and SR_LP.Character
+        local hrp = char and (char.PrimaryPart or char:FindFirstChild("HumanoidRootPart"))
+        if not hrp then return false end
+
+        local r = SR.size
+        plate = srNew("Part", {
+            Name = "sr_soulring",
+            Size = Vector3.new(r * 2, 0.05, r * 2),
+            Transparency = 1,
+            CanCollide = false,
+            CanQuery = false,
+            CanTouch = false,
+            Massless = true,
+            Anchored = true,
+            CastShadow = false,
+            CFrame = hrp.CFrame * CFrame.new(0, -3, 0),
+            Parent = workspace,
+        })
+        sGui = buildGui(plate)
+        sRoot = sGui.root
+        return true
+    end
+
+    RunService.Heartbeat:Connect(function(dt)
+        if not SR.on then
+            if plate then destroyRing() end
+            return
+        end
+        local char = SR_LP and SR_LP.Character
+        if char ~= sLastChar then
+            sLastChar = char
+            destroyRing()
+        end
+        if not plate or not plate.Parent then
+            if not buildRing() then
+                SR_FAILS = (SR_FAILS or 0) + 1
+                if SR_FAILS == 20 then
+                    pcall(function()
+                        game:GetService("StarterGui"):SetCore("SendNotification", {
+                            Title = "魂环",
+                            Text = "没有角色，等复活后再开",
+                            Duration = 3,
+                        })
+                    end)
+                end
+                return
+            end
+        end
+        if not sRoot then return end
+
+        if plate and plate.Size.X ~= SR.size * 2 then
+            plate.Size = Vector3.new(SR.size * 2, 0.05, SR.size * 2)
+        end
+
+        -- 用 Part 的 CFrame 旋转(最稳), 不依赖 GUI 的 Rotation
+        local hrp = char and (char.PrimaryPart or char:FindFirstChild("HumanoidRootPart"))
+        if hrp and plate and plate.Parent then
+            plate.CFrame = hrp.CFrame * CFrame.new(0, -3, 0) * CFrame.Angles(0, math.rad(sSpinA), 0)
+        end
+        srFit(sGui.halo, SR.halo)
+        srFit(sGui.inner, SR.inner)
+        srFit(sGui.taiji, SR.taiji)
+
+        sSpinA = (sSpinA + SR.spin * dt) % 360
+        sSpinB = (sSpinB - SR.spin * 1.6 * dt) % 360
+        sRoot.Rotation = sSpinA
+        sGui.taiji.Rotation = sSpinB
+        sGui.inner.Rotation = sSpinA * 1.8
+
+        local t = os.clock()
+        for i, d in ipairs(sGui.dots) do
+            local a = math.rad(sSpinA * 2 + i * 45)
+            d.Position = UDim2.fromScale(0.5 + math.cos(a) * 0.4625 - 0.016, 0.5 + math.sin(a) * 0.4625 - 0.016)
+            d.BackgroundTransparency = 0.15 + 0.35 * (0.5 + 0.5 * math.sin(t * 4 + i))
+        end
+    end)
+
+    local srBox = Tabs.hunhuan:AddLeftGroupbox("魂环")
+    srBox:AddToggle("SR_On", {
+        Text = "魂环",
+        Default = false,
+        Tooltip = "脚底太极魂环",
+        Callback = function(v)
+            SR.on = v
+            if not v then destroyRing() end
+        end,
+    })
+    srBox:AddSlider("SR_Size", {
+        Text = "整体半径(格)",
+        Default = 5,
+        Min = 2,
+        Max = 16,
+        Rounding = 0,
+        Callback = function(v) SR.size = v end,
+    })
+    srBox:AddSlider("SR_Taiji", {
+        Text = "太极大小",
+        Default = 0.62,
+        Min = 0.30,
+        Max = 0.95,
+        Rounding = 2,
+        Callback = function(v) SR.taiji = v end,
+    })
+    srBox:AddSlider("SR_Halo", {
+        Text = "外环大小",
+        Default = 0.98,
+        Min = 0.60,
+        Max = 1.00,
+        Rounding = 2,
+        Callback = function(v) SR.halo = v end,
+    })
+    srBox:AddSlider("SR_Inner", {
+        Text = "内环大小",
+        Default = 0.80,
+        Min = 0.30,
+        Max = 0.90,
+        Rounding = 2,
+        Callback = function(v) SR.inner = v end,
+    })
+    srBox:AddSlider("SR_Spin", {
+        Text = "转速(°/s)",
+        Default = 36,
+        Min = 0,
+        Max = 400,
+        Rounding = 0,
+        Callback = function(v) SR.spin = v end,
+    })
+
+    local srLook = Tabs.hunhuan:AddRightGroupbox("外观")
+    srLook:AddDropdown("SR_Invert", {
+        Text = "配色",
+        Values = { "黑在左", "白在左" },
+        Default = "黑在左",
+        Multi = false,
+        Callback = function(v)
+            SR.invert = (v == "白在左")
+            if SR.on then destroyRing() end
+        end,
+    })
+    srLook:AddButton({
+        Text = "关闭魂环",
+        Func = function()
+            SR.on = false
+            destroyRing()
+        end,
+    })
+    srLook:AddLabel("开/关、尺寸、转速都在左边")
+end
