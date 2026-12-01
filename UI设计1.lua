@@ -214,7 +214,7 @@ local Tabs = {
     zx   = Window:AddTab("准心设置", "rbxassetid://7733666258"),
     yy   = Window:AddTab("音乐 Music", "rbxassetid://7734020554"),
     sf   = Window:AddTab("甩飞", "rbxassetid://7733799371"),
-    fc   = Window:AddTab("亚洲车王", "rbxassetid://7733708835"),
+    fc   = Window:AddTab("车辆控制", "rbxassetid://7733708835"),
     jx   = Window:AddTab("远程击杀", "crown"),
     fz  = Window:AddTab("辅助瞄准进阶", "crosshair"),
     gh   = Window:AddTab("光环设置", "crown"),
@@ -236,7 +236,7 @@ local ggRight = Tabs.gg:AddRightGroupbox("使用说明")
 
 ggLeft:AddLabel("欢迎使用 港猫的通缉中国希望")
 ggLeft:AddDivider()
-ggLeft:AddLabel("2026.11.20更新枪械属性修改")
+ggLeft:AddLabel("2026.12.2更新车辆控制系统/应该是我最后一次更新")
 ggLeft:AddLabel("售后1109337389🟢")
 
 -- ⭐ 复制售后群（放在售后信息下方，醒目位置）
@@ -267,7 +267,7 @@ ggLeft:AddDivider()
 ggLeft:AddLabel("更新内容：")
 ggLeft:AddLabel("• 新版本")
 ggLeft:AddLabel("• 由于前面光环等功能失效现已修复")
-ggLeft:AddLabel("• 2026/11/18/优化进阶瞄准")
+ggLeft:AddLabel("• 2026/12/2/车辆控制")
 ggLeft:AddDivider()
 
 -- ==================== 右侧：使用说明 ====================
@@ -3086,6 +3086,103 @@ fcFlyLeft:AddButton({
         })
     end,
 })
+
+-- ==================== 车辆加速（移植） ====================
+local fcVehLeft  = Tabs.fc:AddLeftGroupbox("车辆加速")
+local fcVehRight = Tabs.fc:AddRightGroupbox("加速参数")
+do
+    local VEH = { on = true, mul = 1.6, resp = 4, cap = 170, strict = true }
+    ;(getgenv and getgenv() or _G).VehBoost = VEH
+
+    local function findMySeat()
+        local ch = LocalPlayer.Character
+        local hum = ch and ch:FindFirstChildOfClass("Humanoid")
+        local seat = hum and hum.SeatPart
+        if not seat or not seat:IsA("VehicleSeat") then return nil end
+        if not VEH.strict then return seat end
+        local cur = seat.Parent
+        while cur do
+            if cur:IsA("Model") and cur:GetAttribute("ownerId") == LocalPlayer.UserId then return seat end
+            cur = cur.Parent
+        end
+        return nil
+    end
+
+    local function setForwardSpeed(target)
+        local seat = findMySeat()
+        if not seat then return false end
+        local look = seat.CFrame.LookVector
+        local v = seat.AssemblyLinearVelocity
+        local cur = look:Dot(v)
+        seat.AssemblyLinearVelocity = v + look * (target - cur)
+        return true
+    end
+
+    RunService.Heartbeat:Connect(function(dt)
+        if not VEH.on then return end
+        local seat = findMySeat()
+        if not seat then return end
+        local look = seat.CFrame.LookVector
+        local v = seat.AssemblyLinearVelocity
+        local cur = look:Dot(v)
+        local want
+        if VEH.mul <= 1 then
+            want = cur
+        else
+            if cur <= 1 then return end
+            want = math.min(cur * VEH.mul, VEH.cap)
+        end
+        local delta = (want - cur) * math.min(1, dt * VEH.resp)
+        if math.abs(delta) > 0.05 then
+            seat.AssemblyLinearVelocity = v + look * delta
+        end
+    end)
+
+    fcVehLeft:AddToggle("VehBoost_On", {
+        Text = "开启车辆加速",
+        Default = true,
+        Tooltip = "只推自己名下的车（ownerId）",
+        Callback = function(v) VEH.on = v end,
+    })
+    fcVehLeft:AddButton("VehBoost_Reset", {
+        Text = "恢复默认（车速降到 30）",
+        Func = function()
+            VEH.mul, VEH.resp, VEH.cap = 1.6, 4, 170
+            local seat = findMySeat()
+            if seat then
+                local look = seat.CFrame.LookVector
+                local v = seat.AssemblyLinearVelocity
+                local cur = look:Dot(v)
+                seat.AssemblyLinearVelocity = v + look * (math.min(cur, 30) - cur)
+            end
+        end,
+    })
+    fcVehLeft:AddButton("VehBoost_Stop", {
+        Text = "停车（车速归零）",
+        Func = function() setForwardSpeed(0) end,
+    })
+
+    fcVehRight:AddSlider("VehBoost_Mul", {
+        Text = "速度倍率",
+        Default = 1.6, Min = 1, Max = 3, Rounding = 1,
+        Callback = function(v) VEH.mul = math.clamp(tonumber(v) or 1.6, 1, 3) end,
+    })
+    fcVehRight:AddSlider("VehBoost_Resp", {
+        Text = "加速响应",
+        Default = 4, Min = 1, Max = 10, Rounding = 0,
+        Callback = function(v) VEH.resp = math.clamp(tonumber(v) or 4, 1, 10) end,
+    })
+    fcVehRight:AddSlider("VehBoost_Cap", {
+        Text = "速度上限",
+        Default = 170, Min = 60, Max = 400, Rounding = 0,
+        Callback = function(v) VEH.cap = math.clamp(tonumber(v) or 170, 60, 400) end,
+    })
+    fcVehRight:AddToggle("VehBoost_Strict", {
+        Text = "只加速自己的车（严格）",
+        Default = true,
+        Callback = function(v) VEH.strict = v end,
+    })
+end
 
 fcCamLeft:AddToggle("CamStab_Enable", {
     Text = "启用视角稳定（防晃动）",
