@@ -208,6 +208,7 @@ Window:SetCornerRadius(100)
 local Tabs = {
     gg   = Window:AddTab("公告", "megaphone"),
     wj   = Window:AddTab("玩家", "users"),
+    tanke   = Window:AddTab("坦克", "car"),
     flup   = Window:AddTab("防录屏设置选项", "rbxassetid://7733655834"),
     qiang   = Window:AddTab("枪无全部属性修改", "rbxassetid://140713420056179"),
     hunhuan   = Window:AddTab("太极魂环", "badge"),
@@ -6655,6 +6656,224 @@ MenuGroup:AddButton("卸载脚本", function() Library:Unload() end)
 Library.ToggleKeybind = Options.MenuKeybind
 
 -- ==================== 主题 & 存档 ====================
+-- ==================== 坦克 ESP + 本地控制 ====================
+do
+    local TankCfg = { ESP = false, Box = true, Name = true, Dist = true, Health = true, MaxDist = 600, BoxColor = Color3.fromRGB(255,70,70) }
+    local TankSt  = { found = false, hp = nil, maxhp = nil, dist = nil }
+
+    local tBox  = Drawing.new("Square"); tBox.Thickness = 1; tBox.Filled = false; tBox.Visible = false
+    local tHpBg = Drawing.new("Square"); tHpBg.Filled = true; tHpBg.Color = Color3.new(0,0,0); tHpBg.Visible = false
+    local tHp   = Drawing.new("Square"); tHp.Filled = true; tHp.Color = Color3.fromRGB(60,255,90); tHp.Visible = false
+    local tName = Drawing.new("Text"); tName.Size = 14; tName.Center = true; tName.Outline = true; tName.Color = Color3.new(1,1,1); tName.Visible = false
+    local tHpT  = Drawing.new("Text"); tHpT.Size = 13; tHpT.Center = true; tHpT.Outline = true; tHpT.Color = Color3.new(1,1,1); tHpT.Visible = false
+    local tDist = Drawing.new("Text"); tDist.Size = 12; tDist.Center = true; tDist.Outline = true; tDist.Color = Color3.fromRGB(220,220,220); tDist.Visible = false
+
+    local function tankHide()
+        tBox.Visible = false; tHpBg.Visible = false; tHp.Visible = false
+        tName.Visible = false; tHpT.Visible = false; tDist.Visible = false
+    end
+
+    local function tankFind()
+        local mobs = workspace:FindFirstChild("Mobs")
+        if mobs then
+            local t = mobs:FindFirstChild("Tank")
+            if t and t:IsA("Model") then return t end
+            for _, d in ipairs(mobs:GetDescendants()) do
+                if d.Name == "Tank" and d:IsA("Model") then return d end
+            end
+        end
+        local t = workspace:FindFirstChild("Tank", true)
+        if t and t:IsA("Model") then return t end
+        return nil
+    end
+
+    local function tnum(v) return type(v) == "number" and v or nil end
+
+    local function tankHealth(mob)
+        if not mob then return nil, nil end
+        local hum = mob:FindFirstChildOfClass("Humanoid")
+        if hum then return hum.Health, hum.MaxHealth end
+        local h, m
+        for _, k in ipairs({"Health","health","HP","Hp","hp","CurrentHealth","currentHealth","Vitality"}) do h = h or tnum(mob:GetAttribute(k)) end
+        for _, k in ipairs({"MaxHealth","maxHealth","MaxHP","maxHp","maxhp","MaxVitality"}) do m = m or tnum(mob:GetAttribute(k)) end
+        if h then return h, m or h end
+        local cur, mx
+        for _, d in ipairs(mob:GetDescendants()) do
+            if d:IsA("ValueBase") and tnum(d.Value) then
+                local n = d.Name:lower()
+                if n:find("max") and (n:find("hp") or n:find("health")) then mx = mx or d.Value
+                elseif (n:find("hp") or n:find("health")) then cur = cur or d.Value end
+            end
+        end
+        if cur then return cur, mx or cur end
+        for _, d in ipairs(mob:GetDescendants()) do
+            if d:IsA("TextLabel") then
+                local a, b = string.match(d.Text, "(%d+%.?%d*)%s*/%s*(%d+%.?%d*)")
+                if a and b then return tonumber(a), tonumber(b) end
+            end
+        end
+        return nil, nil
+    end
+
+    local function tproj(p)
+        local sp = workspace.CurrentCamera:WorldToViewportPoint(p)
+        if sp.Z <= 0 then return nil end
+        return Vector2.new(sp.X, sp.Y)
+    end
+
+    RunService.RenderStepped:Connect(function()
+        TankSt.found = false
+        if not TankCfg.ESP then tankHide() return end
+        local mob = tankFind()
+        if not mob then tankHide() return end
+        local cam = workspace.CurrentCamera
+        local okb, cf, size = pcall(function() local c, s = mob:GetBoundingBox(); return c, s end)
+        if not okb or not cf then tankHide() return end
+        local dist = (cam.CFrame.Position - cf.Position).Magnitude
+        TankSt.found = true; TankSt.dist = dist
+        if dist > TankCfg.MaxDist then tankHide() return end
+        local hx, hy, hz = size.X/2, size.Y/2, size.Z/2
+        local pts = {}
+        for _, sx in ipairs({-1,1}) do for _, sy in ipairs({-1,1}) do for _, sz in ipairs({-1,1}) do
+            local sp = tproj(cf * Vector3.new(sx*hx, sy*hy, sz*hz))
+            if sp then pts[#pts+1] = sp end
+        end end end
+        if #pts < 4 then tankHide() return end
+        local minX, minY, maxX, maxY = math.huge, math.huge, -math.huge, -math.huge
+        for _, p in ipairs(pts) do
+            if p.X < minX then minX = p.X end
+            if p.Y < minY then minY = p.Y end
+            if p.X > maxX then maxX = p.X end
+            if p.Y > maxY then maxY = p.Y end
+        end
+        local w, hgt = maxX - minX, maxY - minY
+        if w < 1 or hgt < 1 then tankHide() return end
+        if TankCfg.Box then
+            tBox.Color = TankCfg.BoxColor
+            tBox.Position = Vector2.new(minX, minY); tBox.Size = Vector2.new(w, hgt); tBox.Visible = true
+        else tBox.Visible = false end
+        local hp, maxhp = tankHealth(mob); TankSt.hp = hp; TankSt.maxhp = maxhp
+        if TankCfg.Health then
+            local bx = minX - 7
+            if hp and maxhp and maxhp > 0 then
+                local ratio = math.clamp(hp / maxhp, 0, 1)
+                tHpBg.Position = Vector2.new(bx, minY); tHpBg.Size = Vector2.new(4, hgt); tHpBg.Visible = true
+                local fh = math.max(1, hgt * ratio)
+                tHp.Position = Vector2.new(bx, minY + (hgt - fh)); tHp.Size = Vector2.new(4, fh); tHp.Visible = true
+                tHpT.Text = string.format("%d / %d", math.floor(hp + 0.5), math.floor(maxhp + 0.5))
+            else
+                tHpBg.Visible = false; tHp.Visible = false; tHpT.Text = "HP ?"
+            end
+            tHpT.Position = Vector2.new((minX+maxX)/2, minY + hgt + 2); tHpT.Visible = true
+        else
+            tHpBg.Visible = false; tHp.Visible = false; tHpT.Visible = false
+        end
+        if TankCfg.Name then
+            tName.Text = mob.Name; tName.Position = Vector2.new((minX+maxX)/2, minY - 18); tName.Visible = true
+        else tName.Visible = false end
+        if TankCfg.Dist then
+            tDist.Text = math.floor(dist + 0.5) .. " studs"; tDist.Position = Vector2.new((minX+maxX)/2, minY + hgt + 18); tDist.Visible = true
+        else tDist.Visible = false end
+    end)
+
+    -- 本地控制
+    local ctrl = { Lock = false, Target = nil }
+    local function tankPivot(mob)
+        if not mob then return nil end
+        local okp, p = pcall(function() return mob:GetPivot() end)
+        if okp and p then return p end
+        local pr = mob.PrimaryPart or mob:FindFirstChildWhichIsA("BasePart")
+        return pr and pr.CFrame or nil
+    end
+    RunService.Heartbeat:Connect(function()
+        if not ctrl.Lock or not ctrl.Target then return end
+        local mob = tankFind(); if not mob then return end
+        pcall(function() mob:PivotTo(ctrl.Target) end)
+    end)
+    local function tankBoom()
+        local cam = workspace.CurrentCamera
+        local origin = cam.CFrame.Position
+        local dir = cam.CFrame.LookVector
+        local rp = RaycastParams.new()
+        rp.FilterType = Enum.RaycastFilterType.Exclude
+        rp.FilterDescendantsInstances = { LocalPlayer.Character }
+        local res = workspace:Raycast(origin, dir * 500, rp)
+        local pos = res and res.Position or (origin + dir * 40)
+        local ex = Instance.new("Explosion")
+        ex.Position = pos; ex.BlastRadius = 20; ex.BlastPressure = 0; ex.DestroyJointRadiusPercent = 0
+        ex.Parent = workspace
+    end
+
+    local tEsp = Tabs.tanke:AddLeftGroupbox("坦克 ESP")
+    tEsp:AddToggle("TANK_ESP_ON", { Text = "启用坦克 ESP", Default = false, Callback = function(v) TankCfg.ESP = v end })
+    tEsp:AddToggle("TANK_BOX_ON", { Text = "方框", Default = true, Callback = function(v) TankCfg.Box = v end })
+    tEsp:AddToggle("TANK_NAME_ON", { Text = "名称", Default = true, Callback = function(v) TankCfg.Name = v end })
+    tEsp:AddToggle("TANK_DIST_ON", { Text = "距离", Default = true, Callback = function(v) TankCfg.Dist = v end })
+    tEsp:AddToggle("TANK_HP_ON", { Text = "血量条", Default = true, Callback = function(v) TankCfg.Health = v end })
+    tEsp:AddSlider("TANK_MAXDIST", { Text = "最大绘制距离", Default = 600, Min = 100, Max = 2000, Rounding = 0, Suffix = " studs", Callback = function(v) TankCfg.MaxDist = v end })
+    tEsp:AddDropdown("TANK_COLOR", {
+        Text = "方框颜色",
+        Values = { "红", "绿", "青", "白" },
+        Default = "红",
+        Multi = false,
+        Callback = function(v)
+            if v == "红" then TankCfg.BoxColor = Color3.fromRGB(255,70,70)
+            elseif v == "绿" then TankCfg.BoxColor = Color3.fromRGB(70,255,90)
+            elseif v == "青" then TankCfg.BoxColor = Color3.fromRGB(70,220,255)
+            else TankCfg.BoxColor = Color3.fromRGB(255,255,255) end
+        end,
+    })
+
+    local tCtrl = Tabs.tanke:AddRightGroupbox("坦克本地控制")
+    tCtrl:AddToggle("TANK_LOCK_ON", {
+        Text = "冻结 / 锁定坦克位置",
+        Default = false,
+        Callback = function(v)
+            ctrl.Lock = v
+            if v then
+                local m = tankFind(); ctrl.Target = m and tankPivot(m) or nil
+                N("坦克", "已锁定坦克 (本地)")
+            else
+                ctrl.Target = nil; N("坦克", "解除锁定")
+            end
+        end,
+    })
+    tCtrl:AddButton({
+        Text = "传送到我面前",
+        Func = function()
+            local mob = tankFind()
+            local ch = LocalPlayer.Character
+            local hrp = ch and ch:FindFirstChild("HumanoidRootPart")
+            if not mob or not hrp then N("坦克", "没找到坦克或角色") return end
+            ctrl.Target = hrp.CFrame * CFrame.new(0, 0, -12)
+            ctrl.Lock = true
+            N("坦克", "已本地移到你面前 (仅你可见)")
+        end,
+    })
+    tCtrl:AddButton({
+        Text = "解除锁定",
+        Func = function() ctrl.Lock = false; ctrl.Target = nil end,
+    })
+    tCtrl:AddButton({
+        Text = "视线前方引爆 (本地特效)",
+        Func = function() tankBoom(); N("坦克", "本地爆炸: 有画面无伤害, 别人看不到") end,
+    })
+    tCtrl:AddButton({
+        Text = "读取坦克状态",
+        Func = function()
+            local mob = tankFind()
+            if not mob then N("坦克", "未找到 Mobs.Tank") return end
+            local hp, mhp = tankHealth(mob)
+            local p = tankPivot(mob)
+            N("坦克", string.format("血量 %s | 坐标 %s",
+                hp and string.format("%d/%d", math.floor(hp+0.5), math.floor((mhp or hp)+0.5)) or "?",
+                p and string.format("%.0f, %.0f, %.0f", p.X, p.Y, p.Z) or "-"))
+        end,
+    })
+    tCtrl:AddDivider()
+    tCtrl:AddLabel("ESP 打开后，方框/名字/血条直接画在屏幕上")
+end
+
 ThemeManager:SetLibrary(Library)
 SaveManager:SetLibrary(Library)
 SaveManager:IgnoreThemeSettings()
