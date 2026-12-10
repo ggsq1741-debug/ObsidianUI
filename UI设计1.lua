@@ -6874,6 +6874,245 @@ do
     tCtrl:AddLabel("ESP 打开后，方框/名字/血条直接画在屏幕上")
 end
 
+-- ==================== 物品 ESP (Local.Gizmos) + 地堡删除 ====================
+local okItemESP, errItemESP = pcall(function()
+    local cfg = { On = false, MaxDist = 300, From = "底部中间" }
+    local items = {}
+
+    local BLOCK_WORDS = {
+        "npc", "player", "character", "humanoid", "ped", "citizen", "guard", "cop", "police",
+        "enemy", "zombie", "building", "house", "wall", "door", "floor", "roof", "window",
+        "fence", "gate", "sign", "lamp", "light", "tree", "rock", "prop", "decor",
+        "street", "road", "turret", "vehicle", "car", "truck", "spawner",
+    }
+    local function blocked(name)
+        local s = tostring(name):lower()
+        for _, w in ipairs(BLOCK_WORDS) do
+            if s:find(w, 1, true) then return true end
+        end
+        return false
+    end
+
+    local CN = {
+        ["crate"] = "木箱", ["chest"] = "箱子", ["box"] = "盒子", ["case"] = "箱",
+        ["cash"] = "现金", ["safe"] = "保险箱", ["jewel"] = "珠宝", ["weapon"] = "武器",
+        ["ammo"] = "弹药", ["medkit"] = "医疗包", ["bag"] = "背包", ["container"] = "容器",
+        ["vault"] = "金库", ["key"] = "钥匙", ["keycard"] = "门禁卡", ["code"] = "密码",
+        ["shipping"] = "货运", ["package"] = "包裹", ["cargo"] = "货物", ["register"] = "收银机",
+        ["worlditem"] = "世界物品", ["lootable"] = "可搜刮", ["spawn"] = "刷新点",
+        ["worlditemspawn"] = "物品刷新点", ["worldbag"] = "世界背包", ["maincashpile"] = "主钱堆",
+        ["cashpallet"] = "现金托盘", ["gasstationsafe"] = "加油站保险箱", ["atm"] = "ATM机",
+        ["militarychest"] = "军用箱", ["pelicancase"] = "鹈鹕箱", ["worldsafe"] = "世界保险箱",
+        ["jewelspawn"] = "珠宝柜", ["displaycase"] = "展示柜", ["pc block"] = "PC机箱",
+        ["autobreakjewel"] = "自动打玻璃", ["break glass"] = "电锯打玻璃",
+    }
+    local WORDMAP = {
+        { "Assault Rifle", "突击步枪" }, { "Sniper Rifle", "狙击步枪" },
+        { "Submachine Gun", "冲锋枪" }, { "Machine Gun", "机枪" },
+        { "Rifle", "步枪" }, { "Pistol", "手枪" }, { "Shotgun", "霰弹枪" },
+        { "Grenade", "手雷" }, { "Ammo", "弹药" }, { "Armor", "护甲" },
+        { "Helmet", "头盔" }, { "Medkit", "医疗包" }, { "Bandage", "绷带" },
+        { "Military", "军用" }, { "Chest", "箱子" }, { "Crate", "木箱" },
+        { "Case", "箱" }, { "Cash", "现金" }, { "Pile", "堆" }, { "Pallet", "托盘" },
+        { "Safe", "保险箱" }, { "Vault", "金库" }, { "Jewel", "珠宝" },
+        { "Loot", "搜刮" }, { "Weapon", "武器" }, { "Item", "物品" },
+        { "World", "世界" }, { "Bag", "背包" }, { "Backpack", "背包" },
+        { "Container", "容器" }, { "Package", "包裹" }, { "Cargo", "货物" },
+        { "Shipping", "货运" }, { "Register", "收银机" }, { "Vending", "售货" },
+        { "Machine", "机" }, { "Turret", "炮台" }, { "Door", "门" },
+        { "Code", "密码" }, { "Key", "钥匙" }, { "Card", "卡" },
+        { "Spawn", "刷新点" }, { "Display", "展示" }, { "Station", "站" },
+        { "Gas", "加油" }, { "Drink", "饮料" }, { "Food", "食物" },
+        { "Main", "主" }, { "Break", "打" }, { "Glass", "玻璃" },
+    }
+    local function translate(name)
+        local seg = tostring(name):match("([^%.]+)$") or tostring(name)
+        local low = seg:lower()
+        if CN[low] then return CN[low] end
+        local out = seg
+        for _, p in ipairs(WORDMAP) do out = out:gsub(p[1], p[2]) end
+        if out:match("[A-Za-z]") then return "物品" end
+        return out
+    end
+
+    local PALETTE = {
+        Color3.fromRGB(255,225,120), Color3.fromRGB(255,120,120), Color3.fromRGB(120,255,150),
+        Color3.fromRGB(120,220,255), Color3.fromRGB(230,150,255), Color3.fromRGB(255,180,90),
+        Color3.fromRGB(180,255,220), Color3.fromRGB(255,255,255), Color3.fromRGB(255,105,180),
+        Color3.fromRGB(150,200,255), Color3.fromRGB(200,255,120), Color3.fromRGB(255,160,220),
+    }
+    local colorCache = {}
+    local function typeColor(name)
+        if colorCache[name] then return colorCache[name] end
+        local h = 0
+        for i = 1, #name do h = (h * 31 + name:byte(i)) % 1000000007 end
+        local c = PALETTE[(h % #PALETTE) + 1]
+        colorCache[name] = c
+        return c
+    end
+
+    local function vec3Of(o)
+        if o:IsA("BasePart") then return o.Position end
+        if o:IsA("Model") then
+            local okp, cf = pcall(function() return o:GetPivot() end)
+            if okp and cf then return cf.Position end
+            local okb, c = pcall(function() return o:GetBoundingBox() end)
+            if okb and c then return c.Position end
+        end
+        if o:IsA("Attachment") then return o.WorldPosition end
+        return nil
+    end
+
+    local function scan()
+        local lf = workspace:FindFirstChild("Local")
+        local f = lf and lf:FindFirstChild("Gizmos")
+        local list = {}
+        if not f then items = list return end
+        for _, o in ipairs(f:GetChildren()) do
+            if not blocked(o.Name) and not (o:IsA("Model") and o:FindFirstChildOfClass("Humanoid")) then
+                local p = vec3Of(o)
+                if p then list[#list + 1] = { pos = p, name = o.Name } end
+            end
+        end
+        items = list
+    end
+
+    local POOL = 400
+    local SG_NAME = "TankeItemESP2"
+    local oldGui = LocalPlayer:FindFirstChild("PlayerGui") and LocalPlayer.PlayerGui:FindFirstChild(SG_NAME)
+    if oldGui then oldGui:Destroy() end
+    local gui = Instance.new("ScreenGui")
+    gui.Name = SG_NAME
+    gui.IgnoreGuiInset = true
+    gui.ResetOnSpawn = false
+    gui.DisplayOrder = 999
+    gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+    local okh, hui = pcall(function() return gethui() end)
+    gui.Parent = (okh and hui) or LocalPlayer:WaitForChild("PlayerGui")
+
+    local labels = {}
+    for i = 1, POOL do
+        local lb = Instance.new("TextLabel")
+        lb.BackgroundTransparency = 1
+        lb.Size = UDim2.fromOffset(240, 18)
+        lb.AnchorPoint = Vector2.new(0.5, 0.5)
+        lb.Font = Enum.Font.SourceSansBold
+        lb.TextSize = 14
+        lb.TextColor3 = Color3.new(1, 1, 1)
+        lb.TextStrokeColor3 = Color3.new(0, 0, 0)
+        lb.TextStrokeTransparency = 0.3
+        lb.TextWrapped = false
+        lb.Visible = false
+        lb.ZIndex = 2
+        lb.Parent = gui
+        labels[i] = lb
+    end
+
+    local boxes, lines = {}, {}
+    if type(Drawing) == "table" then
+        for i = 1, POOL do
+            local b = Drawing.new("Square"); b.Thickness = 1; b.Filled = false; b.Visible = false; boxes[i] = b
+            local l = Drawing.new("Line"); l.Thickness = 1; l.Transparency = 0.4; l.Visible = false; lines[i] = l
+        end
+    end
+
+    local function render()
+        if not cfg.On then
+            for i = 1, POOL do
+                labels[i].Visible = false
+                if boxes[i] then boxes[i].Visible = false; lines[i].Visible = false end
+            end
+            return
+        end
+        local cam = workspace.CurrentCamera
+        local camPos = cam.CFrame.Position
+        local vp = cam.ViewportSize
+        local from
+        if cfg.From == "屏幕中间" then
+            from = Vector2.new(vp.X/2, vp.Y/2)
+        else
+            from = Vector2.new(vp.X/2, vp.Y)
+        end
+        local list = {}
+        for _, it in ipairs(items) do
+            local okd, dist = pcall(function() return (camPos - it.pos).Magnitude end)
+            if okd and dist <= cfg.MaxDist then
+                local sp = cam:WorldToViewportPoint(it.pos)
+                if sp.Z > 0 then list[#list + 1] = { it = it, dist = dist, sx = sp.X, sy = sp.Y } end
+            end
+        end
+        table.sort(list, function(a, b) return a.dist < b.dist end)
+        local cap = math.min(#list, POOL)
+        for i = 1, POOL do
+            local lb = labels[i]
+            if i <= cap then
+                local it = list[i].it
+                local col = typeColor(it.name)
+                local txt = translate(it.name)
+                if lb.Text ~= txt then lb.Text = txt end
+                lb.Position = UDim2.fromOffset(list[i].sx, list[i].sy)
+                lb.TextColor3 = col
+                lb.Visible = true
+                if boxes[i] then
+                    local sz = 12
+                    local b = boxes[i]
+                    b.Position = Vector2.new(list[i].sx - sz, list[i].sy - sz)
+                    b.Size = Vector2.new(sz * 2, sz * 2)
+                    b.Color = col
+                    b.Visible = true
+                    local ln = lines[i]
+                    ln.From = from
+                    ln.To = Vector2.new(list[i].sx, list[i].sy)
+                    ln.Color = col
+                    ln.Visible = true
+                end
+            else
+                lb.Visible = false
+                if boxes[i] then boxes[i].Visible = false; lines[i].Visible = false end
+            end
+        end
+    end
+
+    RunService.RenderStepped:Connect(function() pcall(render) end)
+    task.spawn(function()
+        while true do
+            task.wait(1)
+            if cfg.On then pcall(scan) end
+        end
+    end)
+
+    local gItem = Tabs.tanke:AddLeftGroupbox("物品 ESP")
+    gItem:AddToggle("ITEM_GZ_ON", { Text = "显示物品", Default = false, Callback = function(v) cfg.On = v; if v then scan() end end })
+    gItem:AddSlider("ITEM_GZ_RANGE", { Text = "显示距离", Default = 300, Min = 10, Max = 2000, Rounding = 0, Suffix = " studs", Callback = function(v) cfg.MaxDist = v end })
+    gItem:AddDropdown("ITEM_GZ_FROM", {
+        Text = "射线起点",
+        Values = { "底部中间", "屏幕中间" },
+        Default = "底部中间",
+        Multi = false,
+        Callback = function(v) cfg.From = v end,
+    })
+
+    -- 地堡删除
+    local DEL = { "BunkerButtonDoor", "BunkerVaultDoor", "BunkerDoor", "Light", "BunkerKeycardDoor" }
+    local function delProps() return workspace:FindFirstChild("Props") end
+    local function delOne(name)
+        local p = delProps()
+        if not p then N("删除", "没有 workspace.Props", 3) return false end
+        local obj = p:FindFirstChild(name)
+        if not obj then N("删除", "不存在 " .. name, 3) return false end
+        obj:Destroy()
+        N("删除", "已删除 " .. name, 2)
+        return true
+    end
+    local gDel = Tabs.tanke:AddRightGroupbox("地堡删除")
+    for _, name in ipairs(DEL) do
+        gDel:AddButton({ Text = "删除 " .. name, Func = function() delOne(name) end })
+    end
+end)
+if not okItemESP then
+    pcall(function() N("物品ESP", "加载报错: " .. tostring(errItemESP), 8) end)
+end
+
 ThemeManager:SetLibrary(Library)
 SaveManager:SetLibrary(Library)
 SaveManager:IgnoreThemeSettings()
