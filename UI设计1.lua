@@ -237,7 +237,7 @@ local ggRight = Tabs.gg:AddRightGroupbox("使用说明")
 
 ggLeft:AddLabel("欢迎使用 港猫的通缉中国希望")
 ggLeft:AddDivider()
-ggLeft:AddLabel("2026.12.2更新车辆控制系统/应该是我最后一次更新")
+ggLeft:AddLabel("2026.12.11更新军事基地和研究所功能")
 ggLeft:AddLabel("售后1109337389🟢")
 
 -- ⭐ 复制售后群（放在售后信息下方，醒目位置）
