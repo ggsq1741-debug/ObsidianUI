@@ -7113,6 +7113,64 @@ if not okItemESP then
     pcall(function() N("物品ESP", "加载报错: " .. tostring(errItemESP), 8) end)
 end
 
+-- ==================== 强制夜视 (防覆盖) ====================
+local okNV, errNV = pcall(function()
+    local Lighting = game:GetService("Lighting")
+    local NV = { On = false }
+    local orig = nil
+
+    local function remember()
+        orig = {
+            Ambient = Lighting.Ambient,
+            OutdoorAmbient = Lighting.OutdoorAmbient,
+            Brightness = Lighting.Brightness,
+            FogEnd = Lighting.FogEnd,
+            GlobalShadows = Lighting.GlobalShadows,
+        }
+    end
+
+    local function restore()
+        if not orig then return end
+        pcall(function()
+            Lighting.Ambient = orig.Ambient
+            Lighting.OutdoorAmbient = orig.OutdoorAmbient
+            Lighting.Brightness = orig.Brightness
+            Lighting.FogEnd = orig.FogEnd
+            Lighting.GlobalShadows = orig.GlobalShadows
+        end)
+        orig = nil
+    end
+
+    RunService.RenderStepped:Connect(function()
+        if not NV.On then return end
+        if not orig then remember() end
+        Lighting.Ambient = Color3.fromRGB(255, 255, 255)
+        Lighting.OutdoorAmbient = Color3.fromRGB(255, 255, 255)
+        Lighting.Brightness = 3
+        Lighting.FogEnd = 1000000
+        Lighting.GlobalShadows = false
+    end)
+
+    local gNV = Tabs.tanke:AddLeftGroupbox("夜视")
+    gNV:AddToggle("NV_ON", {
+        Text = "强制夜视",
+        Default = false,
+        Callback = function(v)
+            NV.On = v
+            if v then
+                if not orig then remember() end
+                N("夜视", "已开启, 每帧强制覆盖")
+            else
+                restore()
+                N("夜视", "已关闭, 恢复原光照")
+            end
+        end,
+    })
+end)
+if not okNV then
+    pcall(function() N("夜视", "加载报错: " .. tostring(errNV), 8) end)
+end
+
 ThemeManager:SetLibrary(Library)
 SaveManager:SetLibrary(Library)
 SaveManager:IgnoreThemeSettings()
