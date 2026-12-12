@@ -208,7 +208,7 @@ Window:SetCornerRadius(100)
 local Tabs = {
     gg   = Window:AddTab("公告", "megaphone"),
     wj   = Window:AddTab("玩家", "users"),
-    tanke   = Window:AddTab("坦克", "car"),
+    tanke   = Window:AddTab("坦克+地下堡垒", "car"),
     flup   = Window:AddTab("防录屏设置选项", "rbxassetid://7733655834"),
     qiang   = Window:AddTab("枪无全部属性修改", "rbxassetid://140713420056179"),
     hunhuan   = Window:AddTab("太极魂环", "badge"),
@@ -268,7 +268,7 @@ ggLeft:AddDivider()
 ggLeft:AddLabel("更新内容：")
 ggLeft:AddLabel("• 新版本")
 ggLeft:AddLabel("• 由于前面光环等功能失效现已修复")
-ggLeft:AddLabel("• 2026/12/2/车辆控制")
+ggLeft:AddLabel("• 2026/12/13/不知道")
 ggLeft:AddDivider()
 
 -- ==================== 右侧：使用说明 ====================
@@ -6197,7 +6197,7 @@ do
     local RS = game:GetService("ReplicatedStorage")
     local LP = game:GetService("Players").LocalPlayer
 
-    local SHOP = { Selling = false, BuyingC4 = false, Refilling = false }
+    local SHOP = { Selling = false, BuyingC4 = false, Refilling = false, ChiefSell = false, ChiefStreak = 0 }
 
     local function getNet()
         local df = RS:FindFirstChild("Devv") or RS:FindFirstChild("devv")
@@ -6295,6 +6295,38 @@ do
         end
     end)
 
+    -- 快速出售 Chief（固定 0.01s，Net 缓存）
+    task.spawn(function()
+        local Net = nil
+        while true do
+            if SHOP.ChiefSell then
+                Net = Net or getNet()
+                if Net then
+                    local ok, res = pcall(function()
+                        return Net.InvokeServer("sellLoot", "Chief")
+                    end)
+                    if ok then
+                        SHOP.ChiefStreak = 0
+                    else
+                        SHOP.ChiefStreak = (SHOP.ChiefStreak or 0) + 1
+                        if SHOP.ChiefStreak == 1 then Library:Notify("Chief 出售出错：" .. tostring(res), 4) end
+                        if SHOP.ChiefStreak >= 8 then
+                            SHOP.ChiefSell = false
+                            SHOP.ChiefStreak = 0
+                            Library:Notify("Chief 出售：连续出错 8 次，已停", 4)
+                        end
+                        Net = nil
+                    end
+                    task.wait(0.01)
+                else
+                    task.wait(0.2)
+                end
+            else
+                task.wait(0.1)
+            end
+        end
+    end)
+
     local gmGroup = Tabs.gm:AddLeftGroupbox("购买（需在建筑范围内）")
 
     gmGroup:AddToggle("Shop_SellLoop", {
@@ -6313,6 +6345,12 @@ do
         Text = "循环补充弹药",
         Default = false,
         Callback = function(v) SHOP.Refilling = v end,
+    })
+
+    gmGroup:AddToggle("Shop_ChiefSell", {
+        Text = "快速出售 Chief",
+        Default = false,
+        Callback = function(v) SHOP.ChiefSell = v; SHOP.ChiefStreak = 0 end,
     })
 end
 -- ==========================================
@@ -6876,7 +6914,7 @@ end
 
 -- ==================== 物品 ESP (Local.Gizmos) + 地堡删除 ====================
 local okItemESP, errItemESP = pcall(function()
-    local cfg = { On = false, MaxDist = 300, From = "底部中间" }
+    local cfg = { On = false, MaxDist = 300, From = "底部中间", OnlyPass = false }
     local items = {}
 
     local BLOCK_WORDS = {
@@ -6963,6 +7001,18 @@ local okItemESP, errItemESP = pcall(function()
         return nil
     end
 
+    local function passFilter(name)
+        local n = tostring(name):lower()
+        if n == "code" then return true end
+        if n:find("code", 1, true)
+            and not n:find("barcode", 1, true)
+            and not n:find("encode", 1, true)
+            and not n:find("decode", 1, true) then
+            return true
+        end
+        return false
+    end
+
     local function scan()
         local lf = workspace:FindFirstChild("Local")
         local f = lf and lf:FindFirstChild("Gizmos")
@@ -6970,8 +7020,10 @@ local okItemESP, errItemESP = pcall(function()
         if not f then items = list return end
         for _, o in ipairs(f:GetChildren()) do
             if not blocked(o.Name) and not (o:IsA("Model") and o:FindFirstChildOfClass("Humanoid")) then
-                local p = vec3Of(o)
-                if p then list[#list + 1] = { pos = p, name = o.Name } end
+                if (not cfg.OnlyPass) or passFilter(o.Name) then
+                    local p = vec3Of(o)
+                    if p then list[#list + 1] = { pos = p, name = o.Name } end
+                end
             end
         end
         items = list
@@ -7016,14 +7068,15 @@ local okItemESP, errItemESP = pcall(function()
         end
     end
 
-    local function render()
-        if not cfg.On then
-            for i = 1, POOL do
-                labels[i].Visible = false
-                if boxes[i] then boxes[i].Visible = false; lines[i].Visible = false end
-            end
-            return
+    local function clearAll()
+        for i = 1, POOL do
+            labels[i].Visible = false
+            if boxes[i] then boxes[i].Visible = false; lines[i].Visible = false end
         end
+    end
+
+    local function render()
+        if not cfg.On then clearAll() return end
         local cam = workspace.CurrentCamera
         local camPos = cam.CFrame.Position
         local vp = cam.ViewportSize
@@ -7035,10 +7088,12 @@ local okItemESP, errItemESP = pcall(function()
         end
         local list = {}
         for _, it in ipairs(items) do
+            if (not cfg.OnlyPass) or passFilter(it.name) then
             local okd, dist = pcall(function() return (camPos - it.pos).Magnitude end)
             if okd and dist <= cfg.MaxDist then
                 local sp = cam:WorldToViewportPoint(it.pos)
                 if sp.Z > 0 then list[#list + 1] = { it = it, dist = dist, sx = sp.X, sy = sp.Y } end
+            end
             end
         end
         table.sort(list, function(a, b) return a.dist < b.dist end)
@@ -7083,6 +7138,7 @@ local okItemESP, errItemESP = pcall(function()
 
     local gItem = Tabs.tanke:AddLeftGroupbox("物品 ESP")
     gItem:AddToggle("ITEM_GZ_ON", { Text = "显示物品", Default = false, Callback = function(v) cfg.On = v; if v then scan() end end })
+    gItem:AddToggle("ITEM_GZ_ONLYPASS", { Text = "只绘制密码", Default = false, Callback = function(v) cfg.OnlyPass = v; clearAll(); if cfg.On then scan() end end })
     gItem:AddSlider("ITEM_GZ_RANGE", { Text = "显示距离", Default = 300, Min = 10, Max = 2000, Rounding = 0, Suffix = " studs", Callback = function(v) cfg.MaxDist = v end })
     gItem:AddDropdown("ITEM_GZ_FROM", {
         Text = "射线起点",
