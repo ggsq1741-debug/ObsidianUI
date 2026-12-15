@@ -7013,6 +7013,15 @@ local okItemESP, errItemESP = pcall(function()
         return false
     end
 
+    local function codeOf(model)
+        local note = model:FindFirstChild("CodeNote")
+        if not note then return nil end
+        local sg = note:FindFirstChild("SurfaceGui")
+        local lbl = sg and sg:FindFirstChild("TextLabel")
+        if not lbl or type(lbl.Text) ~= "string" then return nil end
+        return lbl.Text:match("CODE:%s*([%w%-_]+)")
+    end
+
     local function scan()
         local lf = workspace:FindFirstChild("Local")
         local f = lf and lf:FindFirstChild("Gizmos")
@@ -7022,7 +7031,7 @@ local okItemESP, errItemESP = pcall(function()
             if not blocked(o.Name) and not (o:IsA("Model") and o:FindFirstChildOfClass("Humanoid")) then
                 if (not cfg.OnlyPass) or passFilter(o.Name) then
                     local p = vec3Of(o)
-                    if p then list[#list + 1] = { pos = p, name = o.Name } end
+                    if p then list[#list + 1] = { pos = p, name = o.Name, code = codeOf(o) } end
                 end
             end
         end
@@ -7103,7 +7112,7 @@ local okItemESP, errItemESP = pcall(function()
             if i <= cap then
                 local it = list[i].it
                 local col = typeColor(it.name)
-                local txt = translate(it.name)
+                local txt = it.code and ("密码:" .. tostring(it.code)) or translate(it.name)
                 if lb.Text ~= txt then lb.Text = txt end
                 lb.Position = UDim2.fromOffset(list[i].sx, list[i].sy)
                 lb.TextColor3 = col
