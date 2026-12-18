@@ -7069,18 +7069,37 @@ local okItemESP, errItemESP = pcall(function()
         labels[i] = lb
     end
 
+    -- 方框 / 射线全部用 ScreenGui 画，和文字同一坐标系，避免 Drawing 与 GUI 缩放不一致造成偏框
     local boxes, lines = {}, {}
-    if type(Drawing) == "table" then
-        for i = 1, POOL do
-            local b = Drawing.new("Square"); b.Thickness = 1; b.Filled = false; b.Visible = false; boxes[i] = b
-            local l = Drawing.new("Line"); l.Thickness = 1; l.Transparency = 0.4; l.Visible = false; lines[i] = l
-        end
+    for i = 1, POOL do
+        local box = Instance.new("Frame")
+        box.BackgroundTransparency = 1
+        box.BorderSizePixel = 0
+        box.Size = UDim2.fromOffset(24, 24)
+        box.Visible = false
+        box.ZIndex = 1
+        box.Parent = gui
+        local st = Instance.new("UIStroke")
+        st.Thickness = 1
+        st.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+        st.Parent = box
+        boxes[i] = { frame = box, stroke = st }
+        local ln = Instance.new("Frame")
+        ln.AnchorPoint = Vector2.new(0.5, 0.5)
+        ln.BorderSizePixel = 0
+        ln.BackgroundColor3 = Color3.new(1, 1, 1)
+        ln.BackgroundTransparency = 0.5
+        ln.Visible = false
+        ln.ZIndex = 0
+        ln.Parent = gui
+        lines[i] = ln
     end
 
     local function clearAll()
         for i = 1, POOL do
             labels[i].Visible = false
-            if boxes[i] then boxes[i].Visible = false; lines[i].Visible = false end
+            boxes[i].frame.Visible = false
+            lines[i].Visible = false
         end
     end
 
@@ -7117,22 +7136,29 @@ local okItemESP, errItemESP = pcall(function()
                 lb.Position = UDim2.fromOffset(list[i].sx, list[i].sy)
                 lb.TextColor3 = col
                 lb.Visible = true
-                if boxes[i] then
-                    local sz = 12
-                    local b = boxes[i]
-                    b.Position = Vector2.new(list[i].sx - sz, list[i].sy - sz)
-                    b.Size = Vector2.new(sz * 2, sz * 2)
-                    b.Color = col
-                    b.Visible = true
-                    local ln = lines[i]
-                    ln.From = from
-                    ln.To = Vector2.new(list[i].sx, list[i].sy)
-                    ln.Color = col
+                local sz = 12
+                local b = boxes[i].frame
+                b.Position = UDim2.fromOffset(list[i].sx - sz, list[i].sy - sz)
+                b.Size = UDim2.fromOffset(sz * 2, sz * 2)
+                boxes[i].stroke.Color = col
+                b.Visible = true
+                local ln = lines[i]
+                local dx = list[i].sx - from.X
+                local dy = list[i].sy - from.Y
+                local len = math.sqrt(dx * dx + dy * dy)
+                if len > 2 then
+                    ln.Position = UDim2.fromOffset(from.X + dx / 2, from.Y + dy / 2)
+                    ln.Size = UDim2.fromOffset(len, 1)
+                    ln.Rotation = math.deg(math.atan2(dy, dx))
+                    ln.BackgroundColor3 = col
                     ln.Visible = true
+                else
+                    ln.Visible = false
                 end
             else
                 lb.Visible = false
-                if boxes[i] then boxes[i].Visible = false; lines[i].Visible = false end
+                boxes[i].frame.Visible = false
+                lines[i].Visible = false
             end
         end
     end
@@ -7157,6 +7183,215 @@ local okItemESP, errItemESP = pcall(function()
         Callback = function(v) cfg.From = v end,
     })
 
+    -- ===== 密码门透视 (内透上色无文字 + 中文门名密码文字) =====
+    do
+        local DCFG = { Color = false, Text = false, Fill = 0.5, MaxDist = 1000, Refresh = 1.5 }
+        local ddoors = {}
+        local dHighlight = {}
+
+        local DOOR_CN = {
+            ["Seed Vault"] = "种子金库", ["Cola Lab"] = "可乐实验室", ["Sector A"] = "A区",
+            ["Sector B"] = "B区", ["Sector C"] = "C区", ["Book Lab"] = "图书实验室",
+            ["Cake Lab"] = "蛋糕实验室", ["Rose Lab"] = "玫瑰实验室", ["Armory"] = "军械库",
+            ["Cryo Archive"] = "冷冻档案库", ["Containment"] = "收容室", ["Reservation"] = "保护区",
+            ["Teleport Crystal Lab"] = "传送水晶实验室", ["Disintegrator Lab"] = "分解实验室",
+            ["Skywatch"] = "瞭望台", ["Power Lab"] = "电力实验室", ["Generator"] = "发电机房",
+            ["Super Virus Lab"] = "超级病毒实验室", ["Virus Lab"] = "病毒实验室",
+            ["Still One Lab"] = "静一实验室", ["Faceless Man Lab"] = "无面人实验室",
+            ["Faceless Dimension"] = "无面维度", ["Reserve Vault"] = "储备金库",
+        }
+        local WORD_CN = {
+            ["Reservation"] = "保护区", ["Containment"] = "收容室", ["Disintegrator"] = "分解",
+            ["Teleport"] = "传送", ["Generator"] = "发电机", ["Faceless"] = "无面",
+            ["Archive"] = "档案库", ["Armory"] = "军械库", ["Reserve"] = "储备",
+            ["Crystal"] = "水晶", ["Skywatch"] = "瞭望台", ["Security"] = "安保",
+            ["Laboratory"] = "实验室", ["Vault"] = "金库", ["Sector"] = "区",
+            ["Virus"] = "病毒", ["Super"] = "超级", ["Still"] = "静", ["One"] = "一",
+            ["Man"] = "人", ["Lab"] = "实验室", ["Cryo"] = "冷冻", ["Power"] = "电力",
+            ["Seed"] = "种子", ["Cola"] = "可乐", ["Book"] = "图书", ["Cake"] = "蛋糕",
+            ["Rose"] = "玫瑰", ["Control"] = "控制室", ["Storage"] = "仓库",
+            ["Research"] = "研究", ["Weapon"] = "武器", ["Medical"] = "医疗",
+            ["Server"] = "服务器", ["Data"] = "数据", ["Reactor"] = "反应堆",
+            ["Nuclear"] = "核", ["Chemical"] = "化学", ["Bio"] = "生物", ["Laser"] = "激光",
+            ["Robot"] = "机器人", ["Hydro"] = "水力", ["Electric"] = "电力", ["Gas"] = "气体",
+            ["Water"] = "水", ["Waste"] = "废料", ["Observation"] = "观察",
+            ["Simulation"] = "模拟", ["Dimension"] = "维度", ["Portal"] = "传送门",
+            ["Gravity"] = "重力", ["Quantum"] = "量子", ["Cloning"] = "克隆",
+            ["Alien"] = "外星", ["Mutation"] = "变异", ["Toxic"] = "毒素",
+            ["Acid"] = "酸", ["Tower"] = "塔", ["Gate"] = "大门", ["Door"] = "门",
+            ["Room"] = "室", ["Hall"] = "厅", ["Depot"] = "仓库", ["Factory"] = "工厂",
+            ["Mystery"] = "神秘", ["Gold"] = "黄金", ["Silver"] = "白银", ["Diamond"] = "钻石",
+            ["Emerald"] = "翡翠", ["Ruby"] = "红玉", ["Plasma"] = "等离子", ["Plutonium"] = "钚",
+            ["Uranium"] = "铀", ["Antimatter"] = "反物质", ["Dark"] = "黑暗", ["Light"] = "光",
+            ["Energy"] = "能量", ["Time"] = "时间", ["Space"] = "太空", ["Machine"] = "机器",
+            ["Mind"] = "心灵", ["Dream"] = "梦", ["Star"] = "星", ["Moon"] = "月",
+            ["Sun"] = "日", ["Neon"] = "霓虹",
+        }
+        local WORD_KEYS = {}
+        for en in pairs(WORD_CN) do WORD_KEYS[#WORD_KEYS + 1] = en end
+        table.sort(WORD_KEYS, function(a, b) return #a > #b end)
+        local function cnName(name)
+            local s = tostring(name)
+            if DOOR_CN[s] then return DOOR_CN[s] end
+            local out = s
+            for _, en in ipairs(WORD_KEYS) do out = out:gsub(en, WORD_CN[en]) end
+            out = out:gsub("%s+", "")
+            if out:match("[%a]") then return s end
+            return out
+        end
+
+        local function parseCodes()
+            local out = {}
+            local raw = LocalPlayer:GetAttribute("bunkerCodes")
+            if typeof(raw) == "string" then
+                for part in string.gmatch(raw, "[^,]+") do
+                    local name, val = string.match(part, "^%s*(.-)%s*:%s*(.-)%s*$")
+                    if name and name ~= "" and val and val ~= "" then out[name] = val end
+                end
+            end
+            local lf = workspace:FindFirstChild("Local")
+            local gz = lf and lf:FindFirstChild("Gizmos")
+            if gz then
+                for _, m in ipairs(gz:GetChildren()) do
+                    local note = m:FindFirstChild("CodeNote")
+                    local sg = note and note:FindFirstChild("SurfaceGui")
+                    local lbl = sg and sg:FindFirstChild("TextLabel")
+                    if lbl and type(lbl.Text) == "string" then
+                        local name, val = lbl.Text:match("^(.-)%s+CODE:%s*([%w%-_]+)")
+                        if name and name ~= "" and out[name] == nil then out[name] = val end
+                    end
+                end
+            end
+            return out
+        end
+
+        local function scanDoors()
+            local found = {}
+            for _, d in ipairs(workspace:GetDescendants()) do
+                if d:IsA("Model") or d:IsA("BasePart") then
+                    local name = d:GetAttribute("codeName")
+                    if type(name) == "string" then
+                        local pos
+                        if d:IsA("Model") then
+                            local ok2, p = pcall(function() return d:GetPivot().Position end)
+                            if ok2 then pos = p end
+                        else pos = d.Position end
+                        if pos then found[d] = { name = name, pos = pos } end
+                    end
+                end
+            end
+            ddoors = found
+        end
+
+        local function applyHL(model, color)
+            local h = dHighlight[model]
+            if h and h.Parent then h.FillColor = color; return end
+            if h then h:Destroy() end
+            h = Instance.new("Highlight")
+            h.Name = "PDoorHL"
+            h.Adornee = model
+            h.FillColor = color
+            h.FillTransparency = DCFG.Fill
+            h.OutlineColor = Color3.fromRGB(255, 255, 255)
+            h.OutlineTransparency = 0.2
+            h.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+            h.Parent = model
+            dHighlight[model] = h
+        end
+
+        local function clearHL()
+            for _, h in pairs(dHighlight) do if h then h:Destroy() end end
+            dHighlight = {}
+        end
+
+        local DPOOL = 80
+        local dtexts = {}
+        for i = 1, DPOOL do
+            local t = Drawing.new("Text")
+            t.Size = 14
+            t.Center = true
+            t.Outline = true
+            t.Color = Color3.new(1, 1, 1)
+            t.Visible = false
+            dtexts[i] = t
+        end
+        local function hideDText()
+            for i = 1, DPOOL do dtexts[i].Visible = false end
+        end
+
+        local function renderDoors()
+            if not (DCFG.Color or DCFG.Text) then
+                if next(dHighlight) then clearHL() end
+                hideDText()
+                return
+            end
+            local codes = parseCodes()
+            local cam = workspace.CurrentCamera
+            if not cam then return end
+
+            if DCFG.Color then
+                for model, info in pairs(ddoors) do
+                    local code = codes[info.name]
+                    applyHL(model, code and Color3.fromRGB(70, 255, 120) or Color3.fromRGB(255, 120, 80))
+                end
+                for model, h in pairs(dHighlight) do
+                    if not ddoors[model] then h:Destroy(); dHighlight[model] = nil end
+                end
+            else
+                if next(dHighlight) then clearHL() end
+            end
+
+            if DCFG.Text then
+                local camPos = cam.CFrame.Position
+                local arr = {}
+                for model, info in pairs(ddoors) do
+                    local d = (info.pos - camPos).Magnitude
+                    if d <= DCFG.MaxDist then
+                        local sp = cam:WorldToViewportPoint(info.pos)
+                        if sp.Z > 0 then arr[#arr + 1] = { info = info, sx = sp.X, sy = sp.Y, d = d } end
+                    end
+                end
+                table.sort(arr, function(a, b) return a.d < b.d end)
+                local cap = math.min(#arr, DPOOL)
+                for i = 1, cap do
+                    local e = arr[i]
+                    local code = codes[e.info.name]
+                    local t = dtexts[i]
+                    t.Text = code and (cnName(e.info.name) .. "  密码:" .. code) or (cnName(e.info.name) .. "  未获得")
+                    t.Color = code and Color3.fromRGB(120, 255, 150) or Color3.fromRGB(210, 210, 220)
+                    t.Position = Vector2.new(e.sx, e.sy - 10)
+                    t.Visible = true
+                end
+                for i = cap + 1, DPOOL do dtexts[i].Visible = false end
+            else
+                hideDText()
+            end
+        end
+
+        task.spawn(function()
+            while true do
+                task.wait(DCFG.Refresh)
+                if DCFG.Color or DCFG.Text then pcall(scanDoors) end
+            end
+        end)
+        RunService.RenderStepped:Connect(function()
+            if DCFG.Color or DCFG.Text or next(dHighlight) then pcall(renderDoors) end
+        end)
+
+        gItem:AddToggle("PDOOR_COLOR", { Text = "建筑内透上色(无文字)", Default = false, Callback = function(v)
+            DCFG.Color = v
+            if v then pcall(scanDoors) else clearHL() end
+        end })
+        gItem:AddToggle("PDOOR_TEXT", { Text = "门名密码文字", Default = false, Callback = function(v)
+            DCFG.Text = v
+            if v then pcall(scanDoors) else hideDText() end
+        end })
+        gItem:AddSlider("PDOOR_FILL", { Text = "上色填充透明", Default = 50, Min = 0, Max = 100, Rounding = 0, Callback = function(v)
+            DCFG.Fill = v / 100
+            for _, h in pairs(dHighlight) do h.FillTransparency = DCFG.Fill end
+        end })
+        gItem:AddSlider("PDOOR_RANGE", { Text = "密码门距离", Default = 1000, Min = 50, Max = 2000, Rounding = 0, Suffix = " studs", Callback = function(v) DCFG.MaxDist = v end })
+    end
     -- 地堡删除
     local DEL = { "BunkerButtonDoor", "BunkerVaultDoor", "BunkerDoor", "Light", "BunkerKeycardDoor" }
     local function delProps() return workspace:FindFirstChild("Props") end
