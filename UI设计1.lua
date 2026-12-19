@@ -198,7 +198,7 @@ local Window = Library:CreateWindow({
     Center = true,
     AutoShow = true,
     Resizable = true,
-    MobileButtonsSide = "f",
+    MobileButtonsSide = "F",
 })
 
 Window:SetBackgroundImage("https://raw.githubusercontent.com/ggsq1741-debug/cQ/refs/heads/main/6979f443-2573-4441-a216-64c1eb2ee5df.png")
@@ -6914,7 +6914,20 @@ end
 
 -- ==================== 物品 ESP (Local.Gizmos) + 地堡删除 ====================
 local okItemESP, errItemESP = pcall(function()
-    local cfg = { On = false, MaxDist = 300, From = "底部中间", OnlyPass = false }
+    local cfg = { On = false, MaxDist = 300, From = "底部中间", OnlyPass = false,
+                  SnowPile = false, SnowTool = false, Coords = false }
+    local function anySpecial() return cfg.SnowPile or cfg.SnowTool end
+    local function isCharacter(o)
+        if not o then return false end
+        local okc, plr = pcall(function() return Players:GetPlayerFromCharacter(o) end)
+        if okc and plr then return true end
+        local p = o
+        while p and p ~= workspace do
+            if p:IsA("Model") and p:FindFirstChildOfClass("Humanoid") then return true end
+            p = p.Parent
+        end
+        return false
+    end
     local items = {}
 
     local BLOCK_WORDS = {
@@ -7026,13 +7039,32 @@ local okItemESP, errItemESP = pcall(function()
         local lf = workspace:FindFirstChild("Local")
         local f = lf and lf:FindFirstChild("Gizmos")
         local list = {}
-        if not f then items = list return end
-        for _, o in ipairs(f:GetChildren()) do
-            if not blocked(o.Name) and not (o:IsA("Model") and o:FindFirstChildOfClass("Humanoid")) then
-                if (not cfg.OnlyPass) or passFilter(o.Name) then
-                    local p = vec3Of(o)
-                    if p then list[#list + 1] = { pos = p, name = o.Name, code = codeOf(o) } end
+        local special = anySpecial()
+        if not special then
+            -- 没有任何特殊选项：全量绘制
+            if f then
+                for _, o in ipairs(f:GetChildren()) do
+                    if not blocked(o.Name) and not isCharacter(o) then
+                        if (not cfg.OnlyPass) or passFilter(o.Name) then
+                            local p = vec3Of(o)
+                            if p then list[#list + 1] = { pos = p, name = o.Name, code = codeOf(o) } end
+                        end
+                    end
                 end
+            end
+        else
+            -- 开了特殊选项：只画选中的那几个
+            local function add(o, label)
+                local p = o and vec3Of(o)
+                if p then list[#list + 1] = { pos = p, name = label, code = nil } end
+            end
+            if cfg.SnowPile then
+                local props = workspace:FindFirstChild("Props")
+                add(props and props:FindFirstChild("SnowballPile"), "雪球堆")
+            end
+            if cfg.SnowTool then
+                local lt = workspace:FindFirstChild("Local") and workspace.Local:FindFirstChild("Tools")
+                add(lt and lt:FindFirstChild("Snowball"), "雪球")
             end
         end
         items = list
@@ -7104,7 +7136,7 @@ local okItemESP, errItemESP = pcall(function()
     end
 
     local function render()
-        if not cfg.On then clearAll() return end
+        if not (cfg.On or anySpecial()) then clearAll() return end
         local cam = workspace.CurrentCamera
         local camPos = cam.CFrame.Position
         local vp = cam.ViewportSize
@@ -7167,14 +7199,14 @@ local okItemESP, errItemESP = pcall(function()
     task.spawn(function()
         while true do
             task.wait(1)
-            if cfg.On then pcall(scan) end
+            if cfg.On or anySpecial() then pcall(scan) end
         end
     end)
 
     local gItem = Tabs.tanke:AddLeftGroupbox("物品 ESP")
     gItem:AddToggle("ITEM_GZ_ON", { Text = "显示物品", Default = false, Callback = function(v) cfg.On = v; if v then scan() end end })
     gItem:AddToggle("ITEM_GZ_ONLYPASS", { Text = "只绘制密码", Default = false, Callback = function(v) cfg.OnlyPass = v; clearAll(); if cfg.On then scan() end end })
-    gItem:AddSlider("ITEM_GZ_RANGE", { Text = "显示距离", Default = 300, Min = 10, Max = 2000, Rounding = 0, Suffix = " studs", Callback = function(v) cfg.MaxDist = v end })
+    gItem:AddSlider("ITEM_GZ_RANGE", { Text = "显示距离", Default = 800, Min = 10, Max = 3000, Rounding = 0, Suffix = " studs", Callback = function(v) cfg.MaxDist = v end })
     gItem:AddDropdown("ITEM_GZ_FROM", {
         Text = "射线起点",
         Values = { "底部中间", "屏幕中间" },
@@ -7182,6 +7214,94 @@ local okItemESP, errItemESP = pcall(function()
         Multi = false,
         Callback = function(v) cfg.From = v end,
     })
+    gItem:AddToggle("ITEM_GZ_SNOWPILE", { Text = "雪球堆", Default = false, Callback = function(v) cfg.SnowPile = v; clearAll(); if cfg.On or anySpecial() then scan() end end })
+    gItem:AddToggle("ITEM_GZ_SNOWTOOL", { Text = "雪球(工具)", Default = false, Callback = function(v) cfg.SnowTool = v; clearAll(); if cfg.On or anySpecial() then scan() end end })
+
+    -- ===== 精灵显示（独立分组：固定坐标立序号光柱，只显示 1、2、3… 不显示坐标）=====
+    local COORD_POINTS = {
+        { -2839.22998046875, 80.29338073730469, 1691.3040771484375 },
+        { -2874.843505859375, 39.24869155883789, 1773.825927734375 },
+        { 48.189945220947266, 175.02210998535156, 4707.90869140625 },
+        { 1081.8984375, 179.39186096191406, -189.59413146972656 },
+        { 2010.7265625, 208.7364044189453, -704.9757080078125 },
+        { -387.645751953125, 43.358577728271484, -1188.9317626953125 },
+        { -477.35626220703125, 244.9517059326172, -1701.2457275390625 },
+        { -1513.2076416015625, 54.5959587097168, -4893.9091796875 },
+        { -5053.7138671875, 87.88204193115234, -805.4081420898438 },
+        { -6380.431640625, 405.19219970703125, -870.9547729492188 },
+        { -6692.53857421875, 67.14429473876953, 1403.5074462890625 },
+        { -6219.4111328125, 188.89727783203125, 2214.523193359375 },
+        { -8007.92626953125, 21.58839225769043, 1233.4779052734375 },
+        { -7040.2158203125, 103.94467163085938, 3140.45068359375 },
+        { -4551.50439453125, 603.5465087890625, 2274.961181640625 },
+        { -2315.288330078125, -655.2308349609375, 8045.67333984375 },
+    }
+    local coordBeacons = {}
+    local function clearCoordBeacons()
+        for id, b in pairs(coordBeacons) do
+            if b.part then pcall(function() b.part:Destroy() end) end
+            coordBeacons[id] = nil
+        end
+    end
+    local function updateCoordBeacons()
+        for i, p in ipairs(COORD_POINTS) do
+            local pos = Vector3.new(p[1], p[2], p[3])
+            local b = coordBeacons[i]
+            if not b then
+                local part = Instance.new("Part")
+                part.Name = "XXOO_CoordBeacon"
+                part.Anchored = true
+                part.CanCollide = false
+                part.CanQuery = false
+                part.CanTouch = false
+                part.Material = Enum.Material.Neon
+                part.Transparency = 0.5
+                part.Color = Color3.fromRGB(120, 200, 255)
+                part.Size = Vector3.new(2, 100, 2)
+                part.Position = pos + Vector3.new(0, 50, 0)
+                part.Parent = workspace
+                local bg = Instance.new("BillboardGui")
+                bg.Name = "XXOO_CoordTag"
+                bg.Size = UDim2.fromOffset(120, 60)
+                bg.AlwaysOnTop = true
+                bg.StudsOffset = Vector3.new(0, 56, 0)
+                bg.Adornee = part
+                bg.Parent = part
+                local lb = Instance.new("TextLabel")
+                lb.BackgroundTransparency = 1
+                lb.Size = UDim2.fromScale(1, 1)
+                lb.Font = Enum.Font.GothamBold
+                lb.TextSize = 34
+                lb.TextColor3 = Color3.fromRGB(120, 200, 255)
+                lb.TextStrokeColor3 = Color3.new(0, 0, 0)
+                lb.TextStrokeTransparency = 0.2
+                lb.Text = tostring(i)
+                lb.Parent = bg
+                coordBeacons[i] = { part = part, bg = bg, label = lb }
+            end
+        end
+        for id, b in pairs(coordBeacons) do
+            if not COORD_POINTS[id] then pcall(function() b.part:Destroy() end); coordBeacons[id] = nil end
+        end
+    end
+    pcall(function()
+        for _, d in ipairs(workspace:GetChildren()) do
+            if d.Name == "XXOO_CoordBeacon" then d:Destroy() end
+        end
+    end)
+    task.spawn(function()
+        while true do
+            task.wait(0.5)
+            if cfg.Coords then pcall(updateCoordBeacons)
+            elseif next(coordBeacons) then pcall(clearCoordBeacons) end
+        end
+    end)
+
+    local gElf = Tabs.tanke:AddRightGroupbox("精灵显示")
+    gElf:AddToggle("ITEM_GZ_COORD", { Text = "显示精灵", Default = false, Callback = function(v)
+        cfg.Coords = v
+        if not v then pcall(clearCoordBeacons) else pcall(updateCoordBeacons) end
+    end })
 
     -- ===== 密码门透视 (内透上色无文字 + 中文门名密码文字) =====
     do
