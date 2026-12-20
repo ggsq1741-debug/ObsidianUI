@@ -2163,16 +2163,14 @@ do
     local SoundService = game:GetService("SoundService")
 
     local TRACKS = {
-        ["PHONK"]     = { url = "https://raw.githubusercontent.com/ggsq1741-debug/cQ/refs/heads/main/PHONK.ogg",     file = "PHONK.ogg"     },
         ["挂哥进行曲"] = { url = "https://raw.githubusercontent.com/ggsq1741-debug/cQ/refs/heads/main/beibeibei.ogg", file = "挂哥进行曲.ogg" },
         ["10年老兵进行曲"]      = { url = "https://raw.githubusercontent.com/ggsq1741-debug/cQ/refs/heads/main/nklw.ogg",      file = "10年老兵进行曲.ogg"      },
         ["美国人"]     = { url = "https://raw.githubusercontent.com/ggsq1741-debug/BAL/refs/heads/main/%E7%BE%8E%E5%9B%BD%E4%BA%BA.ogg", file = "track_4.ogg" },
-        ["游京"]       = { url = "https://raw.githubusercontent.com/ggsq1741-debug/BAL/refs/heads/main/%E6%B8%B8%E4%BA%AC.ogg", file = "track_5.ogg" },
-        ["夜色"]       = { url = "https://raw.githubusercontent.com/ggsq1741-debug/BAL/refs/heads/main/%E5%A4%9C%E8%89%B2.ogg", file = "track_6.ogg" },
+        ["游京"]       = { url = "https://raw.githubusercontent.com/ggsq1741-debug/cQ/refs/heads/main/youjin.ogg", file = "track_5.ogg" },
+        ["不知名"]       = { url = "https://raw.githubusercontent.com/ggsq1741-debug/cQ/refs/heads/main/bzm.ogg", file = "track_6.ogg" },
     }
     
-    -- ⭐ 修改默认首次播放为「游京」
-    local DEFAULT_TRACK = "美国人"
+    local DEFAULT_TRACK = "游京"
 
     local trackNames = {}
     for name in pairs(TRACKS) do table.insert(trackNames, name) end
@@ -5508,8 +5506,9 @@ local function SetupFarmFull()
     local function getGizmos(hrp)
         local list = {}
         if not ClientGizmos then return list end
-        local ok2, source = pcall(debug.getupvalue, ClientGizmos.Get, 1)
-        if not ok2 or type(source) ~= "table" then return list end
+        local ok2, a, b = pcall(debug.getupvalue, ClientGizmos.Get, 1)
+        local source = type(a) == "table" and a or (type(b) == "table" and b or nil)
+        if not ok2 or not source then return list end
         for k, v in pairs(source) do
             if k and type(v) == "table" and v.position then
                 v.objectId = v.objectId or k
@@ -6915,7 +6914,7 @@ end
 -- ==================== 物品 ESP (Local.Gizmos) + 地堡删除 ====================
 local okItemESP, errItemESP = pcall(function()
     local cfg = { On = false, MaxDist = 300, From = "底部中间", OnlyPass = false,
-                  SnowPile = false, SnowTool = false, Coords = false }
+                  SnowPile = false, SnowTool = false, Present = false, Coords = false }
     local function anySpecial() return cfg.SnowPile or cfg.SnowTool end
     local function isCharacter(o)
         if not o then return false end
@@ -6926,6 +6925,21 @@ local okItemESP, errItemESP = pcall(function()
             if p:IsA("Model") and p:FindFirstChildOfClass("Humanoid") then return true end
             p = p.Parent
         end
+        return false
+    end
+    local GENERIC_NAMES = { ["worlditem"]=true, ["world item"]=true, ["item"]=true,
+        ["lootable"]=true, ["spawn"]=true, ["物品"]=true, ["世界物品"]=true,
+        ["可搜刮"]=true, ["可搜"]=true, ["刷新点"]=true,
+        ["gizmo"]=true, ["prop"]=true, ["static"]=true, ["dynamic"]=true }
+    local function isGenericName(n)
+        return GENERIC_NAMES[tostring(n):lower()] == true
+    end
+    local function isBadName(s)
+        if type(s) ~= "string" then return true end
+        local t = s:match("^%s*(.-)%s*$")
+        if t == "" or isGenericName(t) then return true end
+        if t:match("^%d+:$") or t:match("^%d+:%d+") or t:match("^[%d%s%.]+$") then return true end
+        if #t > 40 then return true end
         return false
     end
     local items = {}
@@ -6956,6 +6970,8 @@ local okItemESP, errItemESP = pcall(function()
         ["militarychest"] = "军用箱", ["pelicancase"] = "鹈鹕箱", ["worldsafe"] = "世界保险箱",
         ["jewelspawn"] = "珠宝柜", ["displaycase"] = "展示柜", ["pc block"] = "PC机箱",
         ["autobreakjewel"] = "自动打玻璃", ["break glass"] = "电锯打玻璃",
+        ["large present"] = "大礼物盒", ["medium present"] = "中礼物盒",
+        ["small present"] = "小礼物盒", ["present"] = "礼物盒",
     }
     local WORDMAP = {
         { "Assault Rifle", "突击步枪" }, { "Sniper Rifle", "狙击步枪" },
@@ -6975,10 +6991,19 @@ local okItemESP, errItemESP = pcall(function()
         { "Spawn", "刷新点" }, { "Display", "展示" }, { "Station", "站" },
         { "Gas", "加油" }, { "Drink", "饮料" }, { "Food", "食物" },
         { "Main", "主" }, { "Break", "打" }, { "Glass", "玻璃" },
+        { "Large Present", "大礼物盒" }, { "Medium Present", "中礼物盒" },
+        { "Small Present", "小礼物盒" }, { "Present", "礼物盒" },
     }
     local function translate(name)
         local seg = tostring(name):match("([^%.]+)$") or tostring(name)
         local low = seg:lower()
+        if low:find("present", 1, true) then
+            if low:find("large", 1, true) then return "大礼物盒"
+            elseif low:find("medium", 1, true) then return "中礼物盒"
+            elseif low:find("small", 1, true) then return "小礼物盒"
+            elseif low:find("pear", 1, true) then return "梨礼物盒"
+            else return "礼物盒" end
+        end
         if CN[low] then return CN[low] end
         local out = seg
         for _, p in ipairs(WORDMAP) do out = out:gsub(p[1], p[2]) end
@@ -7039,21 +7064,112 @@ local okItemESP, errItemESP = pcall(function()
         local lf = workspace:FindFirstChild("Local")
         local f = lf and lf:FindFirstChild("Gizmos")
         local list = {}
+
+        local registry = nil
+        pcall(function()
+            local CG = require(game:GetService("ReplicatedStorage").Client.Wanted.Modules.ClientGizmos)
+            local ok2, a, b = pcall(debug.getupvalue, CG.Get, 1)
+            if ok2 then
+                if type(b) == "table" then registry = b
+                elseif type(a) == "table" then registry = a end
+            end
+        end)
+        local function gizmoName(o)
+            local oid = o and o:GetAttribute("objectId")
+            local v = oid and registry and registry[oid]
+            if type(v) == "table" then
+                local p = v.properties
+                local nm = (type(p) == "table" and p.toolName) or v.toolName
+                if type(nm) == "string" and nm ~= "" and not isBadName(nm) then return nm end
+                if type(v.gizmoType) == "string" and v.gizmoType ~= "" and not isGenericName(v.gizmoType) then
+                    return v.gizmoType
+                end
+            end
+            return nil
+        end
+
+        local presentPos = {}
+        local GENERIC = { worlditem = true, ["world item"] = true, item = true, ["物品"] = true, ["世界物品"] = true }
+        if cfg.Present then
+            local seenPos = {}
+            local function addPresentPos(pos, label)
+                if not pos then return end
+                local key = math.floor(pos.X) .. "," .. math.floor(pos.Y) .. "," .. math.floor(pos.Z)
+                if seenPos[key] then return end
+                seenPos[key] = true
+                presentPos[#presentPos + 1] = pos
+                list[#list + 1] = { pos = pos, name = label, code = nil }
+            end
+            if registry then
+                for _, v in pairs(registry) do
+                    if type(v) == "table" then
+                        local tn = (v.properties and v.properties.toolName) or v.toolName or v.name
+                        if type(tn) == "string" and tn:lower():find("present", 1, true) then
+                            local m = v.model
+                            if m and m.Parent then
+                                local mp = vec3Of(m)
+                                if mp then addPresentPos(mp, tn) end
+                            elseif v.position then
+                                addPresentPos(v.position, tn)
+                            end
+                        end
+                    end
+                end
+            end
+            local lt = lf and lf:FindFirstChild("Tools")
+            if lt then
+                for _, o in ipairs(lt:GetChildren()) do
+                    if tostring(o.Name):lower():find("present", 1, true) then
+                        local p = vec3Of(o)
+                        if p then addPresentPos(p, o.Name) end
+                    end
+                end
+            end
+            local props = workspace:FindFirstChild("Props")
+            if props then
+                for _, o in ipairs(props:GetDescendants()) do
+                    if o:IsA("Model") then
+                        local obj = tostring(o:GetAttribute("objectName") or "")
+                        local pn = tostring(o:GetAttribute("propName") or "")
+                        local nm = tostring(o.Name)
+                        if obj:lower():find("present", 1, true) or pn:lower():find("present", 1, true) or nm:lower():find("present", 1, true) then
+                            local label = obj
+                            if label == "" then label = pn end
+                            if label == "" then label = nm end
+                            local p = vec3Of(o)
+                            if p then addPresentPos(p, label) end
+                        end
+                    end
+                end
+            end
+        end
+
+        local function nearPresent(pos)
+            for _, pp in ipairs(presentPos) do
+                if (pos - pp).Magnitude < 6 then return true end
+            end
+            return false
+        end
+
         local special = anySpecial()
-        if not special then
-            -- 没有任何特殊选项：全量绘制
+        if cfg.On and (not special) then
             if f then
                 for _, o in ipairs(f:GetChildren()) do
                     if not blocked(o.Name) and not isCharacter(o) then
                         if (not cfg.OnlyPass) or passFilter(o.Name) then
                             local p = vec3Of(o)
-                            if p then list[#list + 1] = { pos = p, name = o.Name, code = codeOf(o) } end
+                            if p then
+                                local rn = gizmoName(o) or o.Name
+                                local generic = GENERIC[tostring(rn):lower()] or GENERIC[tostring(o.Name):lower()]
+                                if not (generic and nearPresent(p)) then
+                                    list[#list + 1] = { pos = p, name = rn, code = codeOf(o) }
+                                end
+                            end
                         end
                     end
                 end
             end
-        else
-            -- 开了特殊选项：只画选中的那几个
+        elseif special then
             local function add(o, label)
                 local p = o and vec3Of(o)
                 if p then list[#list + 1] = { pos = p, name = label, code = nil } end
@@ -7136,7 +7252,7 @@ local okItemESP, errItemESP = pcall(function()
     end
 
     local function render()
-        if not (cfg.On or anySpecial()) then clearAll() return end
+        if not (cfg.On or anySpecial() or cfg.Present) then clearAll() return end
         local cam = workspace.CurrentCamera
         local camPos = cam.CFrame.Position
         local vp = cam.ViewportSize
@@ -7199,7 +7315,7 @@ local okItemESP, errItemESP = pcall(function()
     task.spawn(function()
         while true do
             task.wait(1)
-            if cfg.On or anySpecial() then pcall(scan) end
+            if cfg.On or anySpecial() or cfg.Present then pcall(scan) end
         end
     end)
 
@@ -7216,6 +7332,7 @@ local okItemESP, errItemESP = pcall(function()
     })
     gItem:AddToggle("ITEM_GZ_SNOWPILE", { Text = "雪球堆", Default = false, Callback = function(v) cfg.SnowPile = v; clearAll(); if cfg.On or anySpecial() then scan() end end })
     gItem:AddToggle("ITEM_GZ_SNOWTOOL", { Text = "雪球(工具)", Default = false, Callback = function(v) cfg.SnowTool = v; clearAll(); if cfg.On or anySpecial() then scan() end end })
+    gItem:AddToggle("ITEM_GZ_PRESENT", { Text = "礼物盒显示", Default = false, Callback = function(v) cfg.Present = v; clearAll(); if cfg.On or anySpecial() or cfg.Present then scan() end end })
 
     -- ===== 精灵显示（独立分组：固定坐标立序号光柱，只显示 1、2、3… 不显示坐标）=====
     local COORD_POINTS = {
